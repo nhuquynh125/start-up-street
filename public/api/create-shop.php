@@ -8,7 +8,7 @@ require_once dirname(__DIR__, 2) . '/lib/shop_helpers.php';
 requireMethod('POST');
 
 // ── Bảng thuê mặt bằng. Nếu tên bảng/cột khác thì chỉ sửa 3 dòng này ──
-const RENTALS_TABLE        = 'rentals';
+const RENTALS_TABLE        = 'player_plots'; // lô đất của TỪNG người chơi (migration 10)
 const RENTALS_PROPERTY_COL = 'property_id';
 const RENTALS_USER_COL     = 'user_id';
 
@@ -80,9 +80,9 @@ try {
         );
     }
 
-    // 4) Mỗi mặt bằng chỉ có 1 cửa hàng
-    $stmt = $pdo->prepare('SELECT id FROM shops WHERE property_id = ? FOR UPDATE');
-    $stmt->execute([$propertyId]);
+    // 4) Mỗi mặt bằng chỉ có 1 cửa hàng — tính trong phạm vi bản đồ của CHÍNH người chơi này
+    $stmt = $pdo->prepare('SELECT id FROM shops WHERE owner_user_id = ? AND property_id = ? FOR UPDATE');
+    $stmt->execute([$ownerUserId, $propertyId]);
     if ($existing = $stmt->fetch()) {
         throw new ApiException("Mặt bằng này đã có cửa hàng", 409, ["shop_id" => (int)$existing['id']]);
     }

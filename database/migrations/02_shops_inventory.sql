@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS `shops` (
     `business_type_id` INT NOT NULL,
     `name` VARCHAR(100) NOT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE KEY `uniq_shop_property` (`property_id`),
+    UNIQUE KEY `uniq_shop_owner_property` (`owner_user_id`, `property_id`),   -- mỗi người chơi: 1 mặt bằng chỉ 1 cửa hàng (KHÔNG toàn cục: người khác vẫn mở được quán ở cùng lô trên bản đồ của họ)
     INDEX `idx_shops_owner` (`owner_user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -52,9 +52,10 @@ SET @q = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA 
     'ALTER TABLE business_types ADD COLUMN estimated_cost DECIMAL(15, 2) NULL', 'SELECT 1');
 PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
 
--- 6. Chống 2 cửa hàng trên cùng 1 mặt bằng (nếu bảng shops cũ đang có dữ liệu trùng property_id thì xóa dòng trùng trước khi chạy)
-SET @q = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'shops' AND INDEX_NAME = 'uniq_shop_property') = 0,
-    'ALTER TABLE shops ADD UNIQUE KEY uniq_shop_property (property_id)', 'SELECT 1');
+-- 6. Chống 2 cửa hàng trên cùng 1 mặt bằng CỦA CÙNG 1 NGƯỜI CHƠI (mỗi người chơi có bản đồ riêng, xem migration 10).
+--    Unique cũ theo (property_id) toàn cục đã bị bỏ ở migration 10; không thêm lại ở đây.
+SET @q = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'shops' AND INDEX_NAME = 'uniq_shop_owner_property') = 0,
+    'ALTER TABLE shops ADD UNIQUE KEY uniq_shop_owner_property (owner_user_id, property_id)', 'SELECT 1');
 PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
 
 SET @q = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'inventory' AND INDEX_NAME = 'uniq_shop_product') = 0,

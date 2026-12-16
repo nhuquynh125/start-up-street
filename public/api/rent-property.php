@@ -1,7 +1,8 @@
 <?php
 // POST api/rent-property.php  {property_id}
 // Người thuê = người đang đăng nhập (getCurrentUserId), KHÔNG nhận user_id từ client.
-// Thuê mặt bằng: khóa ví -> khóa mặt bằng -> kiểm tra chưa ai thuê -> kiểm tra đủ tiền -> trừ users.balance -> ghi rentals.
+// Mỗi người chơi có bản đồ RIÊNG: thuê lô ở đây chỉ ghi vào player_plots của chính người chơi, người khác vẫn thấy lô đó trống.
+// Thuê mặt bằng: khóa ví -> đọc bản mẫu lô (properties, chỉ-đọc) -> kiểm tra CHÍNH MÌNH chưa thuê -> đủ tiền -> trừ users.balance -> ghi player_plots.
 // Giá thuê lấy từ bảng properties (server), KHÔNG nhận giá từ frontend.
 // Gọi lại với cùng user + cùng mặt bằng là an toàn (idempotent): không trừ tiền lần 2, trả already_rented = true.
 require_once dirname(__DIR__, 2) . '/lib/shop_helpers.php';
@@ -12,7 +13,7 @@ requireMethod('POST');
 const PROPERTIES_TABLE        = 'properties';
 const PROPERTIES_ID_COL       = 'id';
 const PROPERTIES_PRICE_COL    = 'price';
-const PROPERTIES_STATUS_COL   = 'status'; // 'available' = còn cho thuê
+const PROPERTIES_KIND_COL     = 'kind';   // 'rentable' = lô thuê được; 'npc' = lô cố định của NPC (thuộc tính của bản mẫu, không phải trạng thái thuê)
 
 try {
     $userId = getCurrentUserId(); // 401 nếu chưa đăng nhập
@@ -32,10 +33,11 @@ try {
         throw new ApiException("Không tìm thấy người chơi", 404);
     }
 
-    // 2) Khóa dòng mặt bằng để 2 người cùng bấm thuê sẽ được xếp hàng
+    // 2) Đọc bản mẫu lô đất (chỉ-đọc, dùng chung nên KHÔNG khóa: người chơi khác thuê cùng lô không được chặn nhau).
+    //    Hai request của CÙNG người chơi đã được xếp hàng bởi khóa ví ở bước 1; UNIQUE(user_id, property_id) là chốt chặn cuối.
     $stmt = $pdo->prepare(sprintf(
-        'SELECT %s AS price, %s AS status FROM %s WHERE %s = ? FOR UPDATE',
-        PROPERTIES_PRICE_COL, PROPERTIES_STATUS_COL, PROPERTIES_TABLE, PROPERTIES_ID_COL
+        'SELECT %s AS price, %s AS kind FROM %s WHERE %s = ?',
+        PROPERTIES_PRICE_COL, PROPERTIES_KIND_COL, PROPERTIES_TABLE, PROPERTIES_ID_COL
     ));
     $stmt->execute([$propertyId]);
     $property = $stmt->fetch();
@@ -43,23 +45,19 @@ try {
         throw new ApiException("Không tìm thấy mặt bằng", 404);
     }
 
-    // 3) Đã có người thuê chưa?
-    $stmt = $pdo->prepare('SELECT user_id FROM rentals WHERE property_id = ? FOR UPDATE');
-    $stmt->execute([$propertyId]);
-    $existing = $stmt->fetch();
-    if ($existing) {
-        if ((int)$existing['user_id'] === $userId) {
-            $pdo->commit();
-            apiRespond(true, "Bạn đã thuê mặt bằng này rồi", [
-                "property_id"    => $propertyId,
-                "price_paid"     => 0,
-                "balance"        => $balance,
-                "already_rented" => true,
-            ]);
-        }
-        throw new ApiException("Mặt bằng này đã có người thuê", 409);
+    // 3) Chính người chơi này đã thuê lô này trên bản đồ của họ chưa? (người khác thuê KHÔNG liên quan)
+    $stmt = $pdo->prepare('SELECT 1 FROM player_plots WHERE user_id = ? AND property_id = ?');
+    $stmt->execute([$userId, $propertyId]);
+    if ($stmt->fetchColumn() !== false) {
+        $pdo->commit();
+        apiRespond(true, "Bạn đã thuê mặt bằng này rồi", [
+            "property_id"    => $propertyId,
+            "price_paid"     => 0,
+            "balance"        => $balance,
+            "already_rented" => true,
+        ]);
     }
-    if ($property['status'] !== 'available') {
+    if ($property['kind'] !== 'rentable') {
         throw new ApiException("Mặt bằng này không còn cho thuê", 409);
     }
 
@@ -73,13 +71,14 @@ try {
     }
     $newBalance = round($balance - $price, 2);
 
-    // 5) Ghi quyền thuê (UNIQUE property_id là chốt chặn cuối cùng chống thuê trùng)
+    // 5) Ghi quyền thuê CHỈ cho người chơi này (UNIQUE(user_id, property_id) là chốt chặn cuối chống thuê trùng của chính họ)
     try {
-        $pdo->prepare('INSERT INTO rentals (property_id, user_id, price_paid) VALUES (?, ?, ?)')
-            ->execute([$propertyId, $userId, $price]);
+        ensurePlayerMap($pdo, $userId);
+        $pdo->prepare('INSERT INTO player_plots (user_id, property_id, price_paid) VALUES (?, ?, ?)')
+            ->execute([$userId, $propertyId, $price]);
     } catch (PDOException $e) {
         if ($e->getCode() === '23000') {
-            throw new ApiException("Mặt bằng này đã có người thuê", 409);
+            throw new ApiException("Bạn đã thuê mặt bằng này rồi", 409);
         }
         throw $e;
     }

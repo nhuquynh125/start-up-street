@@ -181,10 +181,16 @@
     if (typeof window.updateHUD === 'function') window.updateHUD();
 
     const st = document.getElementById('live-status');
+    const waitingN = Number(s.waiting_count || 0);
     if (st) {
       st.textContent = (s.is_open ? '🟢 Đang mở cửa' : '🔴 Đang đóng cửa')
-        + ` · Ngày ${s.day} · Uy tín ${s.reputation}★ · Hôm nay ${s.today.served} khách mua, ${s.today.missed} bỏ về`
+        + ` · ${waitingN} khách đang đợi`
+        + ` · Ngày ${s.day} · Uy tín ${s.reputation}★ · Hôm nay ${s.today.served} đã phục vụ, ${s.today.missed} bỏ về`
         + ` · Trừ tiền thuê kỳ tới: Ngày ${s.next_rent_day}`;
+    }
+    const enterBtn = document.getElementById('btn-enter-shop');
+    if (enterBtn) {
+      enterBtn.textContent = waitingN > 0 ? `🛎️ Phục vụ khách (${waitingN} đang đợi)` : '🏪 Vào quầy phục vụ';
     }
 
     // Cảnh báo 1 lần khi hết sạch hàng lúc đang mở
@@ -209,7 +215,7 @@
     if (firstState) {
       showOrders(fresh, true);
       if (s.is_open && s.new_customers > 0) {
-        showToast('🛎️', `Trong lúc bạn vắng mặt, quán đã đón ${s.new_customers} lượt khách` + (s.catchup_capped ? ' (tối đa 10 phút gần nhất)' : ''));
+        showToast('🛎️', `Có ${s.new_customers} khách mới ghé quán` + (s.catchup_capped ? ' (đợi tối đa 5 phút)' : '') + ' — hãy vào quầy phục vụ!');
       }
       firstState = false;
     } else {

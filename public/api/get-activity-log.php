@@ -31,7 +31,7 @@ try {
         // LIMIT phải là số nguyên viết thẳng (PDO không bind LIMIT khi tắt emulate prepares); $limit đã ép int ở trên
         $stmt = $pdo->prepare('SELECT * FROM (
                                    SELECT id, product_id, product_name, quantity, total, status, customer_name, arrived_ts, day_number
-                                   FROM shop_orders WHERE shop_id = ? ORDER BY id DESC LIMIT ' . (int)$limit . '
+                                   FROM shop_orders WHERE shop_id = ? AND status IN (\'served\', \'missed\') ORDER BY id DESC LIMIT ' . (int)$limit . '
                                ) t ORDER BY id ASC');
         $stmt->execute([$shopId]);
     } catch (PDOException $e) {

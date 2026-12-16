@@ -3,278 +3,255 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Startup Street — Trong cửa hàng</title>
+<title>Startup Street — Quầy phục vụ khách</title>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
-:root{--wood-d:#4a2a16;--wood:#8a5a3b;--wood-l:#b9835a;--paper:#f7e8c8;--paper-d:#e6cb98;--cream:#fff6dd;
---ok:#6fb23f;--ok-d:#4c8a26;--no:#d95b4f;--no-d:#a63a31;--gold:#f2b441;--ink:#4a2a16;--font:'Baloo 2',system-ui,sans-serif}
+:root{
+  --wood-d:#4a2a16;--wood:#8a5a3b;--wood-l:#b9835a;
+  --paper:#f7e8c8;--paper-d:#e6cb98;--cream:#fff8ea;
+  --ok:#6fb23f;--ok-d:#4c8a26;--no:#d95b4f;--no-d:#a63a31;--gold:#f2b441;
+  --ink:#4a2a16;--font:'Baloo 2',system-ui,sans-serif;
+}
 *{box-sizing:border-box;margin:0;padding:0}
 [hidden]{display:none!important}
 html,body{height:100%}
-body{font-family:var(--font);color:var(--ink);background:#f0e6c8;display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+body{font-family:var(--font);color:var(--ink);background:#efe2c4;display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
 button{font-family:inherit;cursor:pointer}
 :focus-visible{outline:3px solid #ffb703;outline-offset:2px}
 
-.hud{flex:none;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;
- padding:8px 14px;background:var(--paper);border-bottom:4px solid var(--wood);font-weight:800;z-index:10}
-.hud .r{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.pill{background:var(--cream);border:3px solid var(--wood);border-radius:12px;padding:1px 12px;font-size:14px}
-.btn{display:inline-block;border:3px solid var(--wood-d);border-radius:12px;padding:5px 14px;font-weight:800;font-size:15px;color:#fff;
- background:var(--wood);box-shadow:0 4px 0 var(--wood-d);text-decoration:none}
-.btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--wood-d)}
-.btn.ok{background:var(--ok);border-color:var(--ok-d);box-shadow:0 4px 0 var(--ok-d)}
-.btn.no{background:var(--no);border-color:var(--no-d);box-shadow:0 4px 0 var(--no-d)}
-.btn:disabled{opacity:.55;cursor:not-allowed}
-#notice{flex:none;display:none;padding:10px 14px;border-bottom:3px solid #e8a020;background:#fff0c9;font-weight:700}
+/* ── Top HUD ── */
+.hud{flex:none;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;
+  padding:6px 12px;background:var(--paper);border-bottom:4px solid var(--wood);font-weight:800;z-index:20}
+.hud-l,.hud-r{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.shop-title{display:flex;align-items:center;gap:6px;font-size:16px}
+.shop-select{max-width:210px;border:2.5px solid var(--wood);border-radius:10px;padding:1px 8px;
+  font-family:inherit;font-weight:700;font-size:13px;background:var(--cream);color:var(--ink)}
+.pill{background:var(--cream);border:2.5px solid var(--wood);border-radius:10px;padding:1px 10px;font-size:13px;white-space:nowrap}
+.pill.biz{background:#fff1d0;color:#7a4518}
+.btn{display:inline-flex;align-items:center;gap:4px;border:2.5px solid var(--wood-d);border-radius:11px;padding:4px 11px;
+  font-weight:800;font-size:13px;color:#fff;background:var(--wood);box-shadow:0 3px 0 var(--wood-d);text-decoration:none;transition:transform .08s}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 var(--wood-d)}
+.btn.ok{background:var(--ok);border-color:var(--ok-d);box-shadow:0 3px 0 var(--ok-d)}
+.btn.no{background:var(--no);border-color:var(--no-d);box-shadow:0 3px 0 var(--no-d)}
+.btn.ghost{background:var(--cream);color:var(--ink);border-color:var(--wood);box-shadow:0 3px 0 var(--wood)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
 
-/* Cảnh quán: chiếm toàn bộ phần còn lại; mép dưới = mép trên quầy */
-#stage.ss-scene{flex:1 1 auto;height:auto;min-height:0}
+#notice{flex:none;display:none;padding:8px 14px;border-bottom:3px solid #e8a020;background:#fff0c9;font-weight:700}
 
-/* Quầy hàng ở dưới cùng */
-.counter{flex:none;position:relative;z-index:5;background:var(--wood);border-top:6px solid var(--wood-d);
- padding:16px 14px 12px;color:var(--cream)}
-.counter::before{content:'';position:absolute;left:0;right:0;top:-20px;height:14px;background:var(--wood-l);
- border-top:4px solid var(--wood-d);box-shadow:0 5px 0 #0003}
-.counter-head{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-bottom:8px}
-.counter-head h3{font-size:16px;white-space:nowrap}
-#status{flex:1;min-width:200px;font-weight:700;font-size:14px}
-.shelf{display:flex;gap:10px;overflow-x:auto;padding:8px 2px 4px}
-.shelf>small{font-weight:600}
-.it{flex:0 0 138px;background:var(--cream);border:3px solid var(--paper-d);border-radius:14px;padding:6px 8px;text-align:center;color:var(--ink);
- transition:transform .15s,border-color .15s}
-.it.hit{transform:translateY(-6px);border-color:var(--ok)}
-.it.out{border-color:var(--no);opacity:.75}
-.it .em{font-size:28px;display:block;line-height:1.15}
-.it b{display:block;font-size:13px;line-height:1.15;min-height:30px}
-.it small{display:block;font-size:12px;font-weight:600;opacity:.8}
-.bar{height:8px;background:#e6d8b8;border-radius:5px;margin:3px 0;overflow:hidden}
-.bar i{display:block;height:100%;background:var(--ok)}
-.it.low .bar i{background:#e8a020}.it.out .bar i{background:var(--no)}
+/* ── Sân khấu cửa hàng (nửa trên) ── */
+.stage-wrap{position:relative;flex:1 1 48%;min-height:220px;overflow:hidden}
+#stage{width:100%;height:100%}
 
-.shop-select{max-width:240px;border:3px solid var(--wood);border-radius:12px;padding:1px 10px;
- font-family:inherit;font-weight:700;font-size:14px;background:var(--cream);color:var(--ink)}
-#toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:var(--wood-d);color:var(--cream);padding:8px 20px;
- border-radius:14px;border:3px solid var(--wood-l);font-weight:800;display:none;z-index:50;max-width:90vw}
-@media(max-height:620px){.it .em{font-size:22px}.it b{min-height:0}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* Thanh hàng đợi khách (góc trên trái của sân khấu, theo mẫu Tiệm trà sữa) */
+.queue-strip{position:absolute;left:12px;top:30px;z-index:12;display:flex;gap:8px;flex-wrap:wrap;max-width:54%}
+.q-card{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;border:none;background:transparent;padding:0;transition:transform .15s}
+.q-card:hover{transform:translateY(-2px)}
+.q-ring{width:52px;height:52px;border-radius:50%;padding:3.5px;
+  background:conic-gradient(var(--rc,#6fb23f) var(--p,100%),#d8c8a8 0);
+  box-shadow:0 3px 0 #4a2a1644;transition:transform .15s}
+.q-card.active .q-ring{transform:scale(1.1);box-shadow:0 0 0 3px #ffb703,0 4px 10px #0003}
+.q-ava{width:100%;height:100%;border-radius:50%;background:#fff8ea;overflow:hidden;border:2px solid var(--wood-d);display:flex;align-items:center;justify-content:center}
+.q-badge{position:absolute;right:-3px;bottom:14px;width:22px;height:22px;border-radius:50%;background:#fff;border:2px solid var(--wood-d);
+  font-size:13px;display:grid;place-items:center;box-shadow:0 2px 0 #0002}
+.q-time{font-size:10px;font-weight:800;background:#fff8ead9;border:1.5px solid var(--wood);border-radius:999px;padding:0 5px;line-height:1.3}
+
+/* Thẻ yêu cầu đơn + thanh KIÊN NHẪN (phải giữa của sân khấu) */
+.order-card{position:absolute;left:40%;top:34px;z-index:12;width:min(380px,54vw);
+  background:#fffdf6f2;border:3.5px solid var(--wood-d);border-radius:18px;padding:10px 14px;
+  box-shadow:0 5px 0 #4a2a1633,0 10px 24px #0002;backdrop-filter:blur(3px)}
+.order-card::before{content:'';position:absolute;left:-14px;top:46px;border:9px solid transparent;border-right-color:var(--wood-d)}
+.order-card::after{content:'';position:absolute;left:-9px;top:48px;border:7px solid transparent;border-right-color:#fffdf6}
+.ord-head{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:800;color:#7a4518;margin-bottom:3px}
+.ord-main{font-size:16px;line-height:1.25;margin-bottom:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ord-em{font-size:22px}
+.out-tag{background:var(--no);color:#fff;font-size:11px;padding:1px 7px;border-radius:999px;font-weight:800}
+.ord-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.ord-chip{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:#f3e5c8;border:2px solid #c9a776;color:var(--ink)}
+.ord-chip.match{background:#daf3c8;border-color:#5b9c32;color:#2e6610}
+
+.patience-row{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800}
+.p-track{flex:1;height:12px;background:#e6d7b8;border:2px solid var(--wood-d);border-radius:999px;overflow:hidden}
+.p-fill{height:100%;transition:width .5s linear,background-color .3s}
+.p-fill.ok{background:linear-gradient(90deg,#79c644,#5ba22b)}
+.p-fill.warn{background:linear-gradient(90deg,#f5b83d,#e68a1e)}
+.p-fill.crit{background:linear-gradient(90deg,#ef6356,#c6392d);animation:pulse .7s ease-in-out infinite alternate}
+@keyframes pulse{to{opacity:.68}}
+
+/* ── Quầy chế biến tương tác (nửa dưới) ── */
+.counter{flex:none;position:relative;z-index:15;background:var(--wood);border-top:5px solid var(--wood-d);
+  padding:8px 12px 10px;color:var(--cream)}
+.counter::before{content:'';position:absolute;left:0;right:0;top:-15px;height:10px;background:var(--wood-l);
+  border-top:3px solid var(--wood-d);box-shadow:0 4px 0 #0003}
+.counter-status{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:7px;font-size:12.5px;font-weight:700}
+
+.workstation{display:grid;grid-template-columns:1.35fr 1.15fr 1fr;gap:10px;align-items:stretch}
+.ws-box{background:var(--paper);border:3px solid var(--wood-d);border-radius:14px;padding:8px 10px;color:var(--ink);
+  display:flex;flex-direction:column;gap:6px;min-height:0}
+.ws-label{display:inline-block;align-self:flex-start;background:var(--wood);color:#fff;font-size:11px;font-weight:800;
+  padding:1px 9px;border-radius:8px;letter-spacing:.3px}
+
+/* Zone A: Size + Nguyên liệu chính */
+.size-row{display:flex;gap:6px}
+.size-btn{flex:1;border:2.5px solid var(--wood);border-radius:10px;padding:4px 8px;font-weight:800;font-size:12px;
+  background:var(--cream);color:var(--ink);box-shadow:0 2px 0 var(--wood)}
+.size-btn.sel{background:#ffe09c;border-color:#c47b14;box-shadow:0 2px 0 #c47b14}
+
+.prod-bins{display:grid;grid-template-columns:repeat(auto-fill,minmax(94px,1fr));gap:6px;max-height:152px;overflow-y:auto;padding:2px}
+.prod-bin{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:1px;
+  background:var(--cream);border:2.5px solid var(--paper-d);border-radius:11px;padding:6px 4px;transition:transform .1s,border-color .15s}
+.prod-bin:hover{transform:translateY(-2px)}
+.prod-bin.wanted{border-color:#e8a020;background:#fff5d6}
+.prod-bin.sel{border-color:#4c8a26;background:#e4f6d6;box-shadow:0 0 0 2px #6fb23f55}
+.prod-bin.out{opacity:.55;border-color:var(--no)}
+.bin-stock{position:absolute;top:3px;right:4px;font-size:10px;font-weight:800;background:#4a2a16;color:#fff;border-radius:999px;padding:0 5px}
+.bin-stock.low{background:var(--no)}
+.bin-em{font-size:24px;line-height:1.1}
+.bin-name{font-size:11.5px;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bin-price{font-size:10.5px;font-weight:700;opacity:.75}
+.empty-bins{grid-column:1/-1;text-align:center;padding:16px;font-size:13px}
+
+/* Zone B: Bàn chế biến trung tâm */
+.prep-board{display:flex;gap:10px;align-items:center;background:#e9cba0;border:2.5px solid #b88a56;border-radius:12px;padding:6px 8px}
+.craft-stage{flex:0 0 110px;height:110px;display:grid;place-items:center}
+.craft-svg{width:106px;height:106px}
+.prep-sliders{flex:1;display:flex;flex-direction:column;gap:5px;min-width:0}
+.lvl-group label{display:block;font-size:11px;font-weight:800;opacity:.8;margin-bottom:2px}
+.lvl-pills{display:flex;flex-wrap:wrap;gap:4px}
+.lvl-pill{border:2px solid var(--wood);border-radius:8px;padding:2px 7px;font-size:11px;font-weight:700;background:var(--cream);color:var(--ink)}
+.lvl-pill.sel{background:#6fb23f;color:#fff;border-color:#4c8a26}
+
+.prep-actions{display:flex;gap:6px;margin-top:auto}
+.btn-trash{border:2.5px solid var(--wood-d);border-radius:10px;padding:6px 10px;font-weight:800;font-size:12.5px;
+  background:#ede0c8;color:var(--ink);box-shadow:0 3px 0 var(--wood-d)}
+.btn-dismiss{border:2.5px solid #a63a31;border-radius:10px;padding:6px 10px;font-weight:800;font-size:12.5px;
+  background:#fbe1de;color:#8e2a22;box-shadow:0 3px 0 #a63a31}
+.btn-serve{flex:1;border:2.5px solid var(--ok-d);border-radius:10px;padding:6px 12px;font-weight:800;font-size:14px;
+  background:var(--ok);color:#fff;box-shadow:0 3px 0 var(--ok-d)}
+.btn-serve:disabled,.btn-trash:disabled,.btn-dismiss:disabled{opacity:.5;cursor:not-allowed;box-shadow:none;transform:none}
+
+/* Zone C: Khay topping */
+.topping-bins{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;flex:1;align-content:start}
+.top-bin{display:flex;align-items:center;gap:6px;padding:7px 8px;border:2.5px solid #b5b5b5;border-radius:10px;
+  background:linear-gradient(180deg,#ffffff,#ece9e2);color:var(--ink);font-weight:800;font-size:12px;text-align:left;
+  box-shadow:inset 0 -2px 0 #d5cfc2}
+.top-bin.sel{border-color:#4c8a26;background:#e4f6d6;box-shadow:0 0 0 2px #6fb23f66}
+.top-bin .t-em{font-size:20px;line-height:1}
+
+#toast{position:fixed;left:50%;top:62px;transform:translateX(-50%);background:var(--wood-d);color:var(--cream);
+  padding:8px 18px;border-radius:14px;border:3px solid var(--wood-l);font-weight:800;display:none;z-index:60;max-width:92vw;box-shadow:0 6px 18px #0004}
+#toast.show{display:block}
+#toast.ok{background:#3a741b;border-color:#8ad456}
+#toast.err{background:#9b2c25;border-color:#f28f85}
+
+@media(max-width:960px){
+  .workstation{grid-template-columns:1fr 1fr}
+  .workstation .ws-box:last-child{grid-column:1/-1}
+  .topping-bins{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:680px){
+  body{overflow-y:auto;height:auto;min-height:100dvh}
+  .stage-wrap{min-height:250px;flex:none;height:280px}
+  .workstation{grid-template-columns:1fr}
+  .order-card{left:auto;right:8px;top:92px;width:calc(100% - 16px)}
+  .order-card::before,.order-card::after{display:none}
+  .queue-strip{max-width:calc(100% - 20px)}
+}
 </style>
 </head>
 <body>
+
 <header class="hud">
-  <span>🏪 <span id="shopName">Cửa hàng</span>
-    <select id="shopSelect" class="shop-select" aria-label="Chọn cửa hàng" hidden></select>
-  </span>
-  <span class="r">
+  <div class="hud-l">
+    <span class="shop-title">🏪 <span id="shopName">Cửa hàng</span>
+      <select id="shopSelect" class="shop-select" aria-label="Chọn cửa hàng" hidden></select>
+    </span>
+    <span class="pill biz" id="biz-badge">🏪 Cửa hàng</span>
+    <span class="pill" id="hud-day">Ngày 1</span>
+  </div>
+  <div class="hud-r">
     <span class="pill">⭐ <b id="rep">–</b></span>
     <span class="pill">💰 <b id="balance">…</b></span>
+    <button class="btn ghost" id="btn-sound" type="button" title="Bật/tắt âm thanh">🔊</button>
+    <button class="btn ok" id="toggle" type="button" disabled>🔓 Mở cửa</button>
     <a class="btn" id="lnkStock" href="business-management.html">📥 Nhập hàng</a>
-    <a class="btn" id="lnkOps" href="startup-street-ui.html">📊 Vận hành quán</a>
+    <a class="btn" id="lnkOps" href="startup-street-ui.html">📊 Báo cáo</a>
     <a class="btn" href="map.php">🗺️ Bản đồ</a>
-  </span>
+  </div>
 </header>
+
 <div id="notice" role="status"></div>
 
-<!-- Phần còn lại của màn hình: bên trong quán, nhìn từ sau quầy (chỉ thấy khách) -->
-<div id="stage" role="img" aria-label="Trong quán: khách bước vào, đến quầy mua hàng rồi ra về"></div>
+<main class="stage-wrap">
+  <div id="stage" role="img" aria-label="Không gian bên trong cửa hàng"></div>
 
-<!-- Quầy hàng ở dưới -->
-<section class="counter" aria-label="Quầy hàng">
-  <div class="counter-head">
-    <h3>🧺 Hàng trên quầy</h3>
-    <span id="status">Đang tải trạng thái quán…</span>
-    <button class="btn ok" id="toggle" type="button" disabled>🔓 Mở cửa quán</button>
+  <!-- Hàng đợi khách đang chờ (tối đa 5 phút mỗi khách) -->
+  <div class="queue-strip" id="queue-strip" aria-label="Khách đang đợi"></div>
+
+  <!-- Bảng yêu cầu món + thanh KIÊN NHẪN -->
+  <section class="order-card" id="order-card" hidden aria-label="Đơn của khách">
+    <div class="ord-head">
+      <span id="ord-cust-name">Khách</span>
+      <span>⏳ Đợi tối đa 5 phút</span>
+    </div>
+    <div class="ord-main" id="ord-main-item"></div>
+    <div class="ord-chips" id="ord-chips"></div>
+    <div class="patience-row">
+      <span>KIÊN NHẪN</span>
+      <div class="p-track"><div class="p-fill ok" id="patience-fill" style="width:100%"></div></div>
+      <span id="patience-text">05:00</span>
+    </div>
+  </section>
+</main>
+
+<section class="counter" aria-label="Quầy chế biến và phục vụ">
+  <div class="counter-status">
+    <span id="status-line">Đang tải trạng thái quán…</span>
+    <span>💡 Chọn đúng món, size, topping &amp; yêu cầu rồi bấm <b>Giao món</b> để nhận tiền tip!</span>
   </div>
-  <div class="shelf" id="shelf"><small>Đang tải…</small></div>
+
+  <div class="workstation">
+    <!-- Zone A: Size + Nguyên liệu chính -->
+    <div class="ws-box">
+      <span class="ws-label" id="station-title">QUẦY NGUYÊN LIỆU</span>
+      <div class="size-row" id="size-buttons"></div>
+      <div class="prod-bins" id="product-bins"></div>
+    </div>
+
+    <!-- Zone B: Bàn chế biến -->
+    <div class="ws-box">
+      <span class="ws-label" id="prep-title">BÀN CHẾ BIẾN</span>
+      <div class="prep-board">
+        <div class="craft-stage" id="craft-stage"></div>
+        <div class="prep-sliders">
+          <div class="lvl-group">
+            <label id="lvl1-label">Tùy chọn 1</label>
+            <div class="lvl-pills" id="lvl1-pills"></div>
+          </div>
+          <div class="lvl-group">
+            <label id="lvl2-label">Tùy chọn 2</label>
+            <div class="lvl-pills" id="lvl2-pills"></div>
+          </div>
+        </div>
+      </div>
+      <div class="prep-actions">
+        <button class="btn-trash" id="btn-trash" type="button" title="Xóa làm lại">🗑️ Làm lại</button>
+        <button class="btn-dismiss" id="btn-dismiss" type="button" title="Báo khách món đã hết">😔 Hết món</button>
+        <button class="btn-serve" id="btn-serve" type="button" disabled>🛎️ Giao món</button>
+      </div>
+    </div>
+
+    <!-- Zone C: Topping / Phụ kiện -->
+    <div class="ws-box">
+      <span class="ws-label" id="topping-title">KHAY TOPPING</span>
+      <div class="topping-bins" id="topping-bins"></div>
+    </div>
+  </div>
 </section>
+
 <div id="toast" role="status"></div>
 
+<script src="js/avatar.js"></script>
 <script src="js/shop-scene.js"></script>
-<script>
-(function () {
-  'use strict';
-  const SHOP_ID = Number(new URLSearchParams(location.search).get('shop_id')) || null;
-  const POLL_MS = 4000;
-  const $ = id => document.getElementById(id);
-  const vnd = n => Number(n).toLocaleString('vi-VN') + 'đ';
-  const norm = s => String(s || '').toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const PE = [[/tra sua/,'🧋'],[/tra dao/,'🍑'],[/matcha/,'🍵'],[/ca phe/,'☕'],[/bun bo|mi goi/,'🍜'],[/com/,'🍗'],[/banh trang/,'🥟'],
-    [/nuoc ngot/,'🥤'],[/banh mi/,'🥖'],[/banh kem/,'🎂'],[/croissant/,'🥐'],[/cookie/,'🍪'],[/\bao /,'👕'],[/quan/,'👖'],[/vay/,'👗'],
-    [/non/,'👒'],[/hoa hong/,'🌹'],[/huong duong/,'🌻'],[/chau cay/,'🪴'],[/hop qua/,'🎁'],[/gao/,'🍚'],[/dau an/,'🫒'],[/nuoc suoi/,'💧']];
-  const pEmoji = n => { n = norm(n); const p = PE.find(x => x[0].test(n)); return p ? p[1] : '📦'; };
-
-  let products = [], isOpen = false, lastId = 0, first = true, busy = false, timer = null, toastT;
-
-  function toast(msg) {
-    const t = $('toast'); t.textContent = msg; t.style.display = 'block';
-    clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; }, 2600);
-  }
-  function notice(msg) { const n = $('notice'); n.textContent = msg; n.style.display = msg ? 'block' : 'none'; }
-
-  async function api(path, body) {
-    let res;
-    try {
-      res = await fetch('api/' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
-    } catch (e) { throw new Error('Không kết nối được server'); }
-    if (res.status === 401) { location.href = 'login.html'; throw new Error('Bạn chưa đăng nhập'); }
-    const json = await res.json().catch(() => null);
-    if (!json) throw new Error('Server không trả về JSON (HTTP ' + res.status + ')');
-    if (!json.success) throw new Error(json.message || 'Lỗi API');
-    return json.data;
-  }
-
-  // Cảnh quán: bạn là chủ quán đứng sau quầy (không vẽ chủ quán), khách tới theo đơn do server sinh ra
-  const scene = ShopScene.mount($('stage'), {
-    emojiFor: id => { const p = products.find(x => Number(x.product_id) === id); return p ? pEmoji(p.product_name) : '🛍️'; },
-    onSale: e => flash(e.items[0].name)
-  });
-
-  // ── Hàng trên quầy ──
-  function renderShelf() {
-    const box = $('shelf');
-    if (!products.length) { box.innerHTML = '<small>Cửa hàng chưa có sản phẩm. Hãy nhập hàng trước.</small>'; return; }
-    box.innerHTML = '';
-    products.forEach(p => {
-      const d = document.createElement('div');
-      d.className = 'it'; d.dataset.pid = p.product_id; d.dataset.name = p.product_name;
-      const em = document.createElement('span'); em.className = 'em'; em.textContent = pEmoji(p.product_name);
-      const nm = document.createElement('b'); nm.textContent = p.product_name;
-      const pr = document.createElement('small'); pr.textContent = vnd(p.selling_price);
-      const bar = document.createElement('div'); bar.className = 'bar'; bar.innerHTML = '<i></i>';
-      const q = document.createElement('small'); q.className = 'q';
-      d.append(em, nm, pr, bar, q); box.appendChild(d);
-    });
-    scene.setGoods(products.map(p => pEmoji(p.product_name)));   // hàng bày trên kệ sau lưng
-    paintStock();
-  }
-  function paintStock() {
-    document.querySelectorAll('#shelf .it').forEach(d => {
-      const p = products.find(x => String(x.product_id) === d.dataset.pid);
-      const n = Number(p.stock_quantity);
-      d.classList.toggle('out', n <= 0); d.classList.toggle('low', n > 0 && n <= 10);
-      d.querySelector('.bar i').style.width = Math.min(100, n / 40 * 100) + '%';
-      d.querySelector('.q').textContent = n <= 0 ? 'HẾT HÀNG' : 'Còn ' + n;
-    });
-  }
-  function flash(name) {
-    const d = [...document.querySelectorAll('#shelf .it')].find(x => x.dataset.name === name);
-    if (!d) return;
-    d.classList.add('hit'); setTimeout(() => d.classList.remove('hit'), 450);
-  }
-
-  // ── Áp trạng thái từ server ──
-  function handle(s) {
-    const fresh = s.orders.filter(o => o.id > lastId);
-    if (fresh.length) lastId = Math.max(lastId, ...fresh.map(o => o.id));
-
-    scene.setOpen(s.is_open);
-    scene.push(fresh, { silent: first });           // lần tải đầu: không dựng lại khách cũ
-    if (!first) scene.walkBy(s.walked_by);
-    if (first && s.is_open && s.new_customers > 0) toast('🛎️ Trong lúc bạn vắng, quán đã đón ' + s.new_customers + ' lượt khách');
-    first = false;
-
-    isOpen = s.is_open;
-    Object.entries(s.stock || {}).forEach(([pid, qty]) => {
-      const p = products.find(x => String(x.product_id) === pid);
-      if (p) p.stock_quantity = qty;
-    });
-    paintStock();
-
-    $('balance').textContent = vnd(s.balance);
-    $('rep').textContent = s.reputation;
-    $('status').textContent = (isOpen ? '🟢 Đang mở cửa' : '🔴 Đang đóng cửa')
-      + ` · Hôm nay ${s.today.served} khách mua, ${s.today.missed} bỏ về · Doanh thu ${vnd(s.today.revenue)}`;
-    const b = $('toggle');
-    b.textContent = isOpen ? '🔒 Đóng cửa quán' : '🔓 Mở cửa quán';
-    b.className = 'btn ' + (isOpen ? 'no' : 'ok');
-    b.disabled = false;
-
-    if (isOpen) startPolling(); else stopPolling();
-  }
-
-  async function tick() {
-    if (busy) return;
-    busy = true;
-    try { handle(await api('shop-tick.php', { shop_id: SHOP_ID, since_id: lastId })); }
-    catch (e) { toast('❌ ' + e.message); }
-    finally { busy = false; }
-  }
-  function startPolling() { if (!timer) timer = setInterval(() => { if (!document.hidden) tick(); }, POLL_MS); }
-  function stopPolling() { clearInterval(timer); timer = null; }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && isOpen) tick(); });
-
-  $('toggle').addEventListener('click', async () => {
-    const b = $('toggle'); b.disabled = true;
-    try {
-      const s = await api('shop-open.php', { shop_id: SHOP_ID, open: !isOpen });
-      handle(s);
-      toast(s.is_open ? '🔓 Quán đã mở cửa! Khách sẽ bắt đầu ghé.' : '🔒 Quán đã đóng cửa.');
-    } catch (e) { toast('❌ ' + e.message); b.disabled = false; }
-  });
-
-  function goToShop(id, replace) {
-    const u = new URL(location.href);
-    u.searchParams.set('shop_id', id);
-    if (replace) location.replace(u.toString()); else location.href = u.toString();
-  }
-  $('shopSelect').addEventListener('change', e => { if (e.target.value) goToShop(e.target.value, false); });
-
-  // Điền ô chọn bằng các cửa hàng của chính người chơi (get-shops.php chỉ trả cửa hàng của người đang đăng nhập)
-  function fillShopSelect(shops, currentId) {
-    const sel = $('shopSelect');
-    sel.innerHTML = '';
-    const ph = document.createElement('option');
-    ph.value = ''; ph.textContent = '– Chọn cửa hàng –';
-    sel.append(ph);
-    shops.forEach(s => {
-      const o = document.createElement('option');
-      o.value = s.shop_id;
-      o.textContent = s.name + ' (' + s.business_type_name + ')';
-      sel.append(o);
-    });
-    sel.value = currentId && shops.some(s => Number(s.shop_id) === currentId) ? String(currentId) : '';
-    sel.hidden = false;
-  }
-
-  async function init() {
-    let shops;
-    try {
-      shops = (await api('get-shops.php')).shops;
-    } catch (e) {
-      notice('❌ ' + e.message);
-      $('status').textContent = 'Không tải được danh sách cửa hàng.';
-      return;
-    }
-    if (!shops.length) {
-      notice('Bạn chưa có cửa hàng nào. Hãy thuê mặt bằng và mở cửa hàng trên bản đồ.');
-      $('status').textContent = 'Chưa có cửa hàng.';
-      return;
-    }
-    // Không có shop_id trên URL: vào cửa hàng đầu tiên của người chơi
-    if (!SHOP_ID) { goToShop(shops[0].shop_id, true); return; }
-
-    fillShopSelect(shops, SHOP_ID);
-    if (!shops.some(s => Number(s.shop_id) === SHOP_ID)) {
-      notice('Không tìm thấy cửa hàng #' + SHOP_ID + ' trong danh sách của bạn. Hãy chọn một cửa hàng ở thanh trên.');
-      $('status').textContent = 'Chưa chọn cửa hàng.';
-      return;
-    }
-
-    $('lnkStock').href = 'business-management.html?shop_id=' + SHOP_ID;
-    $('lnkOps').href = 'startup-street-ui.html?shop_id=' + SHOP_ID;
-    try {
-      const d = await api('get-shop-products.php?shop_id=' + SHOP_ID);
-      $('shopName').textContent = d.shop.name;
-      products = d.products;
-      renderShelf();
-    } catch (e) {
-      notice('❌ ' + e.message);
-      $('status').textContent = 'Không vào được cửa hàng này.';
-      return;
-    }
-    tick(); // lấy trạng thái ban đầu (quán đang mở sẽ bù khách trong lúc vắng mặt)
-  }
-  init();
-})();
-</script>
+<script src="js/shop-counter.js"></script>
 </body>
 </html>

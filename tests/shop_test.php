@@ -41,7 +41,7 @@ const RICH_BALANCE         = 200000000.0;
 const T_WALLET_TABLE       = 'users';
 const T_WALLET_ID_COL      = 'id';
 const T_WALLET_BALANCE_COL = 'balance';
-const T_RENTALS_TABLE      = 'rentals';      // same 3 names as RENTALS_* in public/api/create-shop.php
+const T_RENTALS_TABLE      = 'player_plots'; // same 3 names as RENTALS_* in public/api/create-shop.php (per-player plots, migration 10)
 const T_RENTALS_PROP_COL   = 'property_id';
 const T_RENTALS_USER_COL   = 'user_id';
 
@@ -316,6 +316,7 @@ final class Cleanup
             $this->db->run("DELETE FROM shops WHERE id IN ($in)");
         }
         $this->db->run(sprintf('DELETE FROM %s WHERE %s IN (%s)', T_RENTALS_TABLE, T_RENTALS_PROP_COL, $props));
+        $this->db->run("DELETE FROM properties WHERE id IN ($props)"); // synthetic plot templates created by the setup below
     }
 
     public function run(): void
@@ -407,12 +408,16 @@ try {
     // Both players are rich enough to open a shop; each one rents one synthetic property (rows removed by Cleanup)
     $db->setBalance($uidA, RICH_BALANCE);
     $db->setBalance($uidB, RICH_BALANCE);
+    // player_plots.property_id is a FK to properties(id): create the two synthetic plot templates first (removed by Cleanup)
+    $tplSql = "INSERT IGNORE INTO properties (id, code, traffic, area, price, kind) VALUES (?, ?, 50, 40, 1000000, 'rentable')";
+    $db->run($tplSql, [PROP_A, 'T' . PROP_A]);
+    $db->run($tplSql, [PROP_B, 'T' . PROP_B]);
     $rentSql = sprintf('INSERT INTO %s (%s, %s, price_paid) VALUES (?, ?, 0)', T_RENTALS_TABLE, T_RENTALS_PROP_COL, T_RENTALS_USER_COL);
     $db->run($rentSql, [PROP_A, $uidA]);
     $db->run($rentSql, [PROP_B, $uidB]);
 } catch (PDOException $e) {
     abort_run('Database setup failed: ' . $e->getMessage()
-        . "\n  (If the rentals table has other column names, edit the T_RENTALS_* constants at the top of this file.)");
+        . "\n  (If the player_plots table has other column names, edit the T_RENTALS_* constants at the top of this file.)");
 }
 
 // Sessions: one per player + one anonymous client

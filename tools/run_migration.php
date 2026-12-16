@@ -1,7 +1,7 @@
 <?php
 // ============================================================
 // tools/run_migration.php
-// Chạy tất cả 4 file migration theo đúng thứ tự vào defaultdb
+// Chạy tất cả file migration (00 -> 10) theo đúng thứ tự vào database trong config.local.php
 // Cách dùng: php tools/run_migration.php
 // ============================================================
 
@@ -54,6 +54,8 @@ $migrations = [
     '07_product_emoji.sql',
     '08_game_days_reports.sql',
     '09_inventory_max_stock.sql',
+    '10_per_player_world.sql',
+    '11_active_service.sql',
 ];
 
 $migrationDir = $root . '/database/migrations/';

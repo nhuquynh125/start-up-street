@@ -1,0 +1,979 @@
+diff --git a/README.md b/README.md
+index 30d1d65..24af947 100644
+--- a/README.md
++++ b/README.md
+@@ -94,8 +94,11 @@ flowchart LR
+ erDiagram
+     users ||--|| player_profiles : "có"
+     users ||--o{ personal_expenses : "ghi"
+-    users ||--o{ rentals : "thuê"
+-    properties ||--o| rentals : "được thuê"
++    users ||--o{ player_plots : "thuê (bản đồ riêng)"
++    properties ||--o{ player_plots : "bản mẫu lô đất"
++    users ||--o{ player_maps : "bản đồ riêng"
++    map_templates ||--o{ properties : "gồm"
++    map_templates ||--o{ player_maps : "bản mẫu"
+     users ||--o{ shops : "sở hữu"
+     properties ||--o| shops : "đặt tại"
+     business_types ||--o{ shops : "loại hình"
+@@ -203,7 +206,8 @@ erDiagram
+ - Mọi thao tác động tới tiền/kho chạy trong **transaction InnoDB** với `SELECT ... FOR UPDATE`.
+ - **Thứ tự khóa cố định**: `ví → cửa hàng → shop_runtime → kho` để tránh deadlock.
+ - Trừ tiền **nguyên tử**: `UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?` (kiểm tra số dư ngay trong câu lệnh).
+-- Ràng buộc **UNIQUE** ở tầng DB là chốt chặn cuối cùng: `rentals.property_id`, `shops.property_id`, `inventory(shop_id, product_id)`, `shop_daily_reports(shop_id, day_number)`.
++- Ràng buộc **UNIQUE** ở tầng DB là chốt chặn cuối cùng: `users.username`, `player_plots(user_id, property_id)`, `player_maps(user_id, map_template_id)`, `shops(owner_user_id, property_id)`, `inventory(shop_id, product_id)`, `shop_daily_reports(shop_id, day_number)`.
++- **Mỗi người chơi có thế giới riêng**: bảng mẫu (`map_templates`, `properties`, `business_types`, `products` có `shop_id` NULL) chỉ-đọc và dùng chung; mọi trạng thái "ai thuê / ai sở hữu" nằm ở bảng theo người chơi (`player_maps`, `player_plots`, `shops` và các bảng con) với FK `ON DELETE CASCADE`. Người A thuê lô A7 không ảnh hưởng gì tới bản đồ của người B; người mới luôn bắt đầu với bản đồ trống. `username` là định danh đăng nhập (UNIQUE, không phân biệt hoa thường); `display_name` KHÔNG unique.
+ - Sổ cái `transactions` là **tùy chọn**: lỗi ghi sổ không làm hỏng giao dịch chính.
+ 
+ ---
+@@ -242,13 +246,14 @@ Chạy theo thứ tự, **idempotent** (chạy lại nhiều lần vẫn an toà
+ | `00_users_auth.sql` | `users`, `player_profiles`, `personal_expenses` |
+ | `01_simulation_finance.sql` | `transactions`, `cycle_reports`, `cycle_sales_detail` |
+ | `02_shops_inventory.sql` | `business_types`, `products`, `shops`, `inventory` + dữ liệu mẫu (6 loại hình × 4 sản phẩm) |
+-| `03_properties_rentals.sql` | `properties` (48 lô), `rentals` |
++| `03_properties_rentals.sql` | `properties` (48 lô, bản mẫu chỉ-đọc) |
+ | `04_shop_runtime.sql` | `shop_runtime`, `shop_orders` |
+ | `05_custom_products.sql` | Thêm `products.shop_id` (món riêng của cửa hàng) |
+ | `06_settlement.sql` | Cột két quán / mốc chốt ca / mốc thu phí (cơ chế cũ) |
+ | `07_product_emoji.sql` | `products.emoji`, `products.default_price` |
+ | `08_game_days_reports.sql` | Ngày chơi, `shop_daily_reports`, `shop_orders.cost` + `day_number`, `rent_paid_until_day` |
+ | `09_inventory_max_stock.sql` | `inventory.max_stock` |
++| `10_per_player_world.sql` | Thế giới riêng cho từng người chơi: `map_templates`, `player_maps`, `player_plots` (chuyển dữ liệu từ `rentals`, đổi tên bảng cũ thành `_legacy_rentals`), unique `shops(owner_user_id, property_id)`, FK `ON DELETE CASCADE` cho bảng con |
+ 
+ Chạy tất cả: `php tools/run_migration.php`
+ 
+diff --git a/database/migrations/02_shops_inventory.sql b/database/migrations/02_shops_inventory.sql
+index 6860e92..b5215dc 100644
+--- a/database/migrations/02_shops_inventory.sql
++++ b/database/migrations/02_shops_inventory.sql
+@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS `shops` (
+     `business_type_id` INT NOT NULL,
+     `name` VARCHAR(100) NOT NULL,
+     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+-    UNIQUE KEY `uniq_shop_property` (`property_id`),
++    UNIQUE KEY `uniq_shop_owner_property` (`owner_user_id`, `property_id`),   -- mỗi người chơi: 1 mặt bằng chỉ 1 cửa hàng (KHÔNG toàn cục: người khác vẫn mở được quán ở cùng lô trên bản đồ của họ)
+     INDEX `idx_shops_owner` (`owner_user_id`)
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+ 
+@@ -52,9 +52,10 @@ SET @q = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA
+     'ALTER TABLE business_types ADD COLUMN estimated_cost DECIMAL(15, 2) NULL', 'SELECT 1');
+ PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
+ 
+--- 6. Chống 2 cửa hàng trên cùng 1 mặt bằng (nếu bảng shops cũ đang có dữ liệu trùng property_id thì xóa dòng trùng trước khi chạy)
+-SET @q = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'shops' AND INDEX_NAME = 'uniq_shop_property') = 0,
+-    'ALTER TABLE shops ADD UNIQUE KEY uniq_shop_property (property_id)', 'SELECT 1');
++-- 6. Chống 2 cửa hàng trên cùng 1 mặt bằng CỦA CÙNG 1 NGƯỜI CHƠI (mỗi người chơi có bản đồ riêng, xem migration 10).
++--    Unique cũ theo (property_id) toàn cục đã bị bỏ ở migration 10; không thêm lại ở đây.
++SET @q = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'shops' AND INDEX_NAME = 'uniq_shop_owner_property') = 0,
++    'ALTER TABLE shops ADD UNIQUE KEY uniq_shop_owner_property (owner_user_id, property_id)', 'SELECT 1');
+ PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
+ 
+ SET @q = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'inventory' AND INDEX_NAME = 'uniq_shop_product') = 0,
+diff --git a/database/migrations/03_properties_rentals.sql b/database/migrations/03_properties_rentals.sql
+index 6764d65..a3d1d15 100644
+--- a/database/migrations/03_properties_rentals.sql
++++ b/database/migrations/03_properties_rentals.sql
+@@ -1,9 +1,10 @@
+ -- ====================================================
+--- STARTUP STREET — Mặt bằng & thuê mặt bằng (nguồn giá DUY NHẤT nằm ở server)
++-- STARTUP STREET — Mặt bằng (BẢN MẪU chỉ-đọc, dùng chung cho mọi người chơi)
+ -- Chạy được nhiều lần (idempotent). Số liệu 48 mặt bằng được sinh từ ĐÚNG bộ random (seed 20260117)
+ -- mà map.php đang dùng, nên mã/giá/diện tích khớp với những gì người chơi thấy trên bản đồ.
+--- Nếu đã có bảng properties/rentals riêng thì KHÔNG chạy file này:
+--- chỉ cần chỉnh 3 hằng số RENTALS_* trong create-shop.php và PROPERTIES_* trong rent-property.php.
++--
++-- QUAN TRỌNG: bảng `properties` chỉ là ĐỊNH NGHĨA lô đất (plot template). Nó KHÔNG lưu ai thuê.
++-- Việc ai đang thuê lô nào nằm ở `player_plots` (migration 10): mỗi người chơi có bản đồ riêng.
+ -- ====================================================
+ 
+ CREATE TABLE IF NOT EXISTS `properties` (
+@@ -12,67 +13,61 @@ CREATE TABLE IF NOT EXISTS `properties` (
+     `traffic` INT NOT NULL,
+     `area` INT NOT NULL,
+     `price` DECIMAL(15, 2) NOT NULL,
+-    `status` ENUM('available', 'npc') NOT NULL DEFAULT 'available',  -- npc = đã có chủ sẵn (không cho thuê)
++    `kind` ENUM('rentable', 'npc') NOT NULL DEFAULT 'rentable',  -- npc = lô cố định của NPC, giống nhau với mọi người chơi (không cho thuê)
+     UNIQUE KEY `uniq_property_code` (`code`)
+ ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+ 
+--- create-shop.php đọc bảng này (rentals.property_id, rentals.user_id)
+-CREATE TABLE IF NOT EXISTS `rentals` (
+-    `id` INT AUTO_INCREMENT PRIMARY KEY,
+-    `property_id` INT NOT NULL,
+-    `user_id` INT NOT NULL,
+-    `price_paid` DECIMAL(15, 2) NOT NULL,
+-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+-    UNIQUE KEY `uniq_rental_property` (`property_id`),   -- 1 mặt bằng chỉ có 1 người thuê, chặn thuê trùng ở tầng DB
+-    INDEX `idx_rentals_user` (`user_id`)
+-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
++-- DB cũ (đã có `status` từ bản trước): thêm `kind` trước để INSERT IGNORE bên dưới chạy được; migration 10 sẽ chuyển status -> kind rồi bỏ status.
++SET @q = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'properties' AND COLUMN_NAME = 'kind') = 0,
++    'ALTER TABLE properties ADD COLUMN kind ENUM(''rentable'', ''npc'') NOT NULL DEFAULT ''rentable''', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
+ 
+-INSERT IGNORE INTO `properties` (id, code, traffic, area, price, status) VALUES
+-    (1, 'A1', 88, 69, 31800000, 'available'),
+-    (2, 'A2', 73, 52, 25400000, 'available'),
++INSERT IGNORE INTO `properties` (id, code, traffic, area, price, kind) VALUES
++    (1, 'A1', 88, 69, 31800000, 'rentable'),
++    (2, 'A2', 73, 52, 25400000, 'rentable'),
+     (3, 'A3', 21, 35, 10900000, 'npc'),
+-    (4, 'A4', 65, 43, 22000000, 'available'),
++    (4, 'A4', 65, 43, 22000000, 'rentable'),
+     (5, 'A5', 33, 69, 19700000, 'npc'),
+-    (6, 'A6', 62, 66, 25500000, 'available'),
+-    (7, 'A7', 28, 47, 14600000, 'available'),
+-    (8, 'A8', 87, 55, 29000000, 'available'),
+-    (9, 'A9', 78, 60, 28000000, 'available'),
+-    (10, 'A10', 28, 50, 15200000, 'available'),
++    (6, 'A6', 62, 66, 25500000, 'rentable'),
++    (7, 'A7', 28, 47, 14600000, 'rentable'),
++    (8, 'A8', 87, 55, 29000000, 'rentable'),
++    (9, 'A9', 78, 60, 28000000, 'rentable'),
++    (10, 'A10', 28, 50, 15200000, 'rentable'),
+     (11, 'A11', 72, 33, 21800000, 'npc'),
+-    (12, 'A12', 71, 36, 22100000, 'available'),
+-    (13, 'B1', 36, 31, 13500000, 'available'),
++    (12, 'A12', 71, 36, 22100000, 'rentable'),
++    (13, 'B1', 36, 31, 13500000, 'rentable'),
+     (14, 'B2', 70, 53, 24900000, 'npc'),
+-    (15, 'B3', 24, 46, 13600000, 'available'),
+-    (16, 'B4', 28, 60, 17000000, 'available'),
++    (15, 'B3', 24, 46, 13600000, 'rentable'),
++    (16, 'B4', 28, 60, 17000000, 'rentable'),
+     (17, 'B5', 87, 50, 28100000, 'npc'),
+-    (18, 'B6', 79, 53, 26900000, 'available'),
++    (18, 'B6', 79, 53, 26900000, 'rentable'),
+     (19, 'B7', 78, 55, 27100000, 'npc'),
+-    (20, 'B8', 85, 52, 28100000, 'available'),
+-    (21, 'B9', 55, 64, 23600000, 'available'),
++    (20, 'B8', 85, 52, 28100000, 'rentable'),
++    (21, 'B9', 55, 64, 23600000, 'rentable'),
+     (22, 'B10', 73, 45, 24200000, 'npc'),
+-    (23, 'B11', 26, 64, 17200000, 'available'),
+-    (24, 'B12', 24, 36, 11800000, 'available'),
+-    (25, 'C1', 27, 65, 17600000, 'available'),
+-    (26, 'C2', 45, 54, 19600000, 'available'),
+-    (27, 'C3', 46, 39, 17100000, 'available'),
+-    (28, 'C4', 63, 31, 19400000, 'available'),
++    (23, 'B11', 26, 64, 17200000, 'rentable'),
++    (24, 'B12', 24, 36, 11800000, 'rentable'),
++    (25, 'C1', 27, 65, 17600000, 'rentable'),
++    (26, 'C2', 45, 54, 19600000, 'rentable'),
++    (27, 'C3', 46, 39, 17100000, 'rentable'),
++    (28, 'C4', 63, 31, 19400000, 'rentable'),
+     (29, 'C5', 29, 44, 14300000, 'npc'),
+-    (30, 'C6', 39, 34, 14700000, 'available'),
+-    (31, 'C7', 66, 57, 24800000, 'available'),
++    (30, 'C6', 39, 34, 14700000, 'rentable'),
++    (31, 'C7', 66, 57, 24800000, 'rentable'),
+     (32, 'C8', 70, 32, 21200000, 'npc'),
+-    (33, 'C9', 23, 69, 17500000, 'available'),
+-    (34, 'C10', 44, 61, 20700000, 'available'),
+-    (35, 'C11', 20, 65, 16100000, 'available'),
+-    (36, 'C12', 65, 68, 26500000, 'available'),
+-    (37, 'D1', 60, 39, 20200000, 'available'),
+-    (38, 'D2', 42, 56, 19300000, 'available'),
++    (33, 'C9', 23, 69, 17500000, 'rentable'),
++    (34, 'C10', 44, 61, 20700000, 'rentable'),
++    (35, 'C11', 20, 65, 16100000, 'rentable'),
++    (36, 'C12', 65, 68, 26500000, 'rentable'),
++    (37, 'D1', 60, 39, 20200000, 'rentable'),
++    (38, 'D2', 42, 56, 19300000, 'rentable'),
+     (39, 'D3', 57, 40, 19700000, 'npc'),
+-    (40, 'D4', 41, 30, 14400000, 'available'),
+-    (41, 'D5', 23, 56, 15100000, 'available'),
+-    (42, 'D6', 27, 33, 11900000, 'available'),
+-    (43, 'D7', 90, 52, 29200000, 'available'),
+-    (44, 'D8', 31, 51, 16000000, 'available'),
+-    (45, 'D9', 61, 47, 21900000, 'available'),
+-    (46, 'D10', 84, 68, 30700000, 'available'),
+-    (47, 'D11', 82, 61, 29000000, 'available'),
+-    (48, 'D12', 27, 69, 18400000, 'available');
++    (40, 'D4', 41, 30, 14400000, 'rentable'),
++    (41, 'D5', 23, 56, 15100000, 'rentable'),
++    (42, 'D6', 27, 33, 11900000, 'rentable'),
++    (43, 'D7', 90, 52, 29200000, 'rentable'),
++    (44, 'D8', 31, 51, 16000000, 'rentable'),
++    (45, 'D9', 61, 47, 21900000, 'rentable'),
++    (46, 'D10', 84, 68, 30700000, 'rentable'),
++    (47, 'D11', 82, 61, 29000000, 'rentable'),
++    (48, 'D12', 27, 69, 18400000, 'rentable');
+diff --git a/database/migrations/10_per_player_world.sql b/database/migrations/10_per_player_world.sql
+new file mode 100644
+index 0000000..0397287
+--- /dev/null
++++ b/database/migrations/10_per_player_world.sql
+@@ -0,0 +1,155 @@
++-- ====================================================
++-- STARTUP STREET — Mỗi người chơi có THẾ GIỚI RIÊNG (instanced world)
++-- Chạy SAU 00..09. Idempotent: chạy lại nhiều lần vẫn an toàn. Nâng cấp được cả DB đã có dữ liệu.
++--
++-- Trước đây `rentals` UNIQUE(property_id) và `shops` UNIQUE(property_id) là TOÀN CỤC: người A thuê lô A7
++-- thì người B không thể thuê A7 và thấy A7 "đã có chủ". Sau migration này:
++--
++--   BẢN MẪU (chỉ-đọc, dùng chung)         DỮ LIỆU LƯU CỦA TỪNG NGƯỜI CHƠI (user_id + ON DELETE CASCADE)
++--   map_templates  (bản đồ)                player_maps   UNIQUE(user_id, map_template_id)
++--   properties     (lô đất = plot template) player_plots  UNIQUE(user_id, property_id)   <- thay cho `rentals`
++--   business_types, products (shop_id NULL) shops         UNIQUE(owner_user_id, property_id)
++--                                          shop_runtime / shop_orders / shop_daily_reports / inventory (qua shop_id)
++--
++-- Không còn bảng dùng chung nào lưu "ai thuê / ai sở hữu". `properties.kind` chỉ là thuộc tính của bản mẫu
++-- (lô NPC cố định, giống nhau với mọi người chơi), không phải trạng thái thuê.
++-- ====================================================
++
++-- 1. Bản đồ mẫu (chỉ-đọc). Hiện chỉ có 1 bản đồ: 48 lô A1..D12 trong map.php.
++CREATE TABLE IF NOT EXISTS `map_templates` (
++    `id`   INT AUTO_INCREMENT PRIMARY KEY,
++    `code` VARCHAR(40)  NOT NULL,
++    `name` VARCHAR(100) NOT NULL,
++    UNIQUE KEY `uniq_map_code` (`code`)
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
++
++INSERT IGNORE INTO `map_templates` (id, code, name) VALUES (1, 'startup-street', 'Startup Street');
++
++-- 2. properties = plot templates: status ENUM('available','npc') -> kind ENUM('rentable','npc'); gắn vào map_templates.
++SET @q = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'properties' AND COLUMN_NAME = 'kind') = 0,
++    'ALTER TABLE properties ADD COLUMN kind ENUM(''rentable'', ''npc'') NOT NULL DEFAULT ''rentable''', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'properties' AND COLUMN_NAME = 'status') = 1,
++    'UPDATE properties SET kind = IF(status = ''npc'', ''npc'', ''rentable'')', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'properties' AND COLUMN_NAME = 'status') = 1,
++    'ALTER TABLE properties DROP COLUMN status', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'properties' AND COLUMN_NAME = 'map_template_id') = 0,
++    'ALTER TABLE properties ADD COLUMN map_template_id INT NOT NULL DEFAULT 1', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'properties' AND CONSTRAINT_NAME = 'fk_properties_map') = 0,
++    'ALTER TABLE properties ADD CONSTRAINT fk_properties_map FOREIGN KEY (map_template_id) REFERENCES map_templates (id)', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++-- 3. player_maps: mỗi người chơi 1 bản đồ riêng (instance) cho mỗi map_template.
++CREATE TABLE IF NOT EXISTS `player_maps` (
++    `id`              INT AUTO_INCREMENT PRIMARY KEY,
++    `user_id`         INT NOT NULL,
++    `map_template_id` INT NOT NULL,
++    `created_at`      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
++    UNIQUE KEY `uniq_player_map` (`user_id`, `map_template_id`),
++    INDEX `idx_player_maps_map` (`map_template_id`),
++    CONSTRAINT `fk_player_maps_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
++    CONSTRAINT `fk_player_maps_map`  FOREIGN KEY (`map_template_id`) REFERENCES `map_templates` (`id`) ON DELETE CASCADE
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
++
++-- 4. player_plots: lô đất mỗi người chơi đang thuê (thay cho `rentals`). Lô trống = KHÔNG có dòng.
++CREATE TABLE IF NOT EXISTS `player_plots` (
++    `id`          INT AUTO_INCREMENT PRIMARY KEY,
++    `user_id`     INT NOT NULL,
++    `property_id` INT NOT NULL,
++    `price_paid`  DECIMAL(15, 2) NOT NULL,
++    `created_at`  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
++    UNIQUE KEY `uniq_player_plot` (`user_id`, `property_id`),
++    INDEX `idx_player_plots_property` (`property_id`),
++    CONSTRAINT `fk_player_plots_user`     FOREIGN KEY (`user_id`)     REFERENCES `users` (`id`)      ON DELETE CASCADE,
++    CONSTRAINT `fk_player_plots_property` FOREIGN KEY (`property_id`) REFERENCES `properties` (`id`)
++) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
++
++-- 5. Chuyển dữ liệu cũ: ai đang thuê gì thì GIỮ NGUYÊN cho người đó (chỉ còn hiện trên bản đồ của họ).
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rentals') = 1,
++    'INSERT IGNORE INTO player_plots (user_id, property_id, price_paid, created_at) SELECT r.user_id, r.property_id, r.price_paid, r.created_at FROM rentals r JOIN users u ON u.id = r.user_id JOIN properties p ON p.id = r.property_id',
++    'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++-- Cửa hàng cũ mà chưa có dòng thuê tương ứng (dữ liệu lệch): tạo dòng thuê price_paid = 0 để không mất cửa hàng.
++INSERT IGNORE INTO `player_plots` (user_id, property_id, price_paid)
++SELECT s.owner_user_id, s.property_id, 0
++FROM shops s JOIN users u ON u.id = s.owner_user_id JOIN properties p ON p.id = s.property_id;
++
++-- Mọi người chơi hiện có đều có bản đồ riêng cho map mặc định.
++INSERT IGNORE INTO `player_maps` (user_id, map_template_id) SELECT id, 1 FROM users;
++
++-- 6. shops: unique theo (chủ, lô) thay vì toàn cục; cửa hàng chỉ được đặt trên lô MÀ CHÍNH CHỦ đang thuê (FK ghép).
++SET @q = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'shops' AND INDEX_NAME = 'uniq_shop_owner_property') = 0,
++    'ALTER TABLE shops ADD UNIQUE KEY uniq_shop_owner_property (owner_user_id, property_id)', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++-- Cửa hàng mồ côi (chủ hoặc lô không còn tồn tại, vd. quán test bị bỏ lại) không thể hoạt động và sẽ làm FK lỗi -> dọn.
++DELETE FROM `shops` WHERE owner_user_id NOT IN (SELECT id FROM users) OR property_id NOT IN (SELECT id FROM properties);
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'shops' AND INDEX_NAME = 'uniq_shop_property') = 1,
++    'ALTER TABLE shops DROP INDEX uniq_shop_property', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'shops' AND CONSTRAINT_NAME = 'fk_shops_owner') = 0,
++    'ALTER TABLE shops ADD CONSTRAINT fk_shops_owner FOREIGN KEY (owner_user_id) REFERENCES users (id) ON DELETE CASCADE', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'shops' AND CONSTRAINT_NAME = 'fk_shops_plot') = 0,
++    'ALTER TABLE shops ADD CONSTRAINT fk_shops_plot FOREIGN KEY (owner_user_id, property_id) REFERENCES player_plots (user_id, property_id) ON DELETE CASCADE', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++-- 7. Mọi bảng dữ liệu lưu của quán / người chơi gắn FK với chủ (ON DELETE CASCADE). Dọn dòng mồ côi trước khi thêm FK.
++DELETE FROM `shop_runtime`       WHERE shop_id NOT IN (SELECT id FROM shops);
++DELETE FROM `shop_orders`        WHERE shop_id NOT IN (SELECT id FROM shops);
++DELETE FROM `shop_daily_reports` WHERE shop_id NOT IN (SELECT id FROM shops);
++DELETE FROM `inventory`          WHERE shop_id NOT IN (SELECT id FROM shops);
++DELETE FROM `cycle_reports`      WHERE shop_id NOT IN (SELECT id FROM shops);
++DELETE FROM `products`           WHERE shop_id IS NOT NULL AND shop_id NOT IN (SELECT id FROM shops);
++DELETE FROM `transactions`       WHERE user_id NOT IN (SELECT id FROM users);
++UPDATE `transactions` SET shop_id = NULL WHERE shop_id IS NOT NULL AND shop_id NOT IN (SELECT id FROM shops);
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'shop_runtime' AND CONSTRAINT_NAME = 'fk_shop_runtime_shop') = 0,
++    'ALTER TABLE shop_runtime ADD CONSTRAINT fk_shop_runtime_shop FOREIGN KEY (shop_id) REFERENCES shops (id) ON DELETE CASCADE', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'shop_orders' AND CONSTRAINT_NAME = 'fk_shop_orders_shop') = 0,
++    'ALTER TABLE shop_orders ADD CONSTRAINT fk_shop_orders_shop FOREIGN KEY (shop_id) REFERENCES shops (id) ON DELETE CASCADE', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'shop_daily_reports' AND CONSTRAINT_NAME = 'fk_shop_daily_reports_shop') = 0,
++    'ALTER TABLE shop_daily_reports ADD CONSTRAINT fk_shop_daily_reports_shop FOREIGN KEY (shop_id) REFERENCES shops (id) ON DELETE CASCADE', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'inventory' AND CONSTRAINT_NAME = 'fk_inventory_shop') = 0,
++    'ALTER TABLE inventory ADD CONSTRAINT fk_inventory_shop FOREIGN KEY (shop_id) REFERENCES shops (id) ON DELETE CASCADE', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'cycle_reports' AND CONSTRAINT_NAME = 'fk_cycle_reports_shop') = 0,
++    'ALTER TABLE cycle_reports ADD CONSTRAINT fk_cycle_reports_shop FOREIGN KEY (shop_id) REFERENCES shops (id) ON DELETE CASCADE', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'products' AND CONSTRAINT_NAME = 'fk_products_shop') = 0,
++    'ALTER TABLE products ADD CONSTRAINT fk_products_shop FOREIGN KEY (shop_id) REFERENCES shops (id) ON DELETE CASCADE', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'transactions' AND CONSTRAINT_NAME = 'fk_transactions_user') = 0,
++    'ALTER TABLE transactions ADD CONSTRAINT fk_transactions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'transactions' AND CONSTRAINT_NAME = 'fk_transactions_shop') = 0,
++    'ALTER TABLE transactions ADD CONSTRAINT fk_transactions_shop FOREIGN KEY (shop_id) REFERENCES shops (id) ON DELETE SET NULL', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
++
++-- 8. Bảng `rentals` cũ (toàn cục) đã được chuyển sang player_plots: đổi tên để giữ bản sao lưu, KHÔNG xóa dữ liệu.
++--    Khi đã kiểm tra xong có thể tự xóa:  DROP TABLE _legacy_rentals;
++SET @q = IF((SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rentals') = 1
++        AND (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '_legacy_rentals') = 0,
++    'RENAME TABLE rentals TO _legacy_rentals', 'SELECT 1');
++PREPARE s FROM @q; EXECUTE s; DEALLOCATE PREPARE s;
+diff --git a/lib/shop_helpers.php b/lib/shop_helpers.php
+index 540586b..9f59769 100644
+--- a/lib/shop_helpers.php
++++ b/lib/shop_helpers.php
+@@ -21,6 +21,7 @@ const WALLET_BALANCE_COL = 'balance';
+ const DEFAULT_MARKUP = 1.5;   // giá bán mặc định = giá vốn x 1.5 (khớp với get-shop-products.php)
+ const MAX_RESTOCK_QTY = 9999; // chặn nhập quá nhiều trong 1 lần
+ const MAX_SALE_QTY    = 999;  // chặn bán quá nhiều trong 1 lần
++const DEFAULT_MAP_TEMPLATE_ID = 1; // map_templates.id của bản đồ Startup Street (migration 10)
+ const MAX_STOCK_PER_PRODUCT = 40; // sức chứa kho mỗi món, khớp MAX_STOCK trong wallet-api.js
+ class ApiException extends Exception
+ {
+@@ -251,3 +252,17 @@ function deductShopInventoryAndAddBalance(PDO $pdo, $shopId, $productId, $quanti
+         throw $e;
+     }
+ }
++
++/**
++ * Khởi tạo bản đồ RIÊNG của người chơi (instance) nếu chưa có: lần đầu vào map = 100% trống, chưa thuê lô nào.
++ * Idempotent (UNIQUE(user_id, map_template_id)), an toàn gọi ở mọi request. Trả về player_maps.id.
++ * Chỉ ghi vào dòng của CHÍNH người chơi này — không đụng tới trạng thái của ai khác.
++ */
++function ensurePlayerMap(PDO $pdo, $userId, $mapTemplateId = DEFAULT_MAP_TEMPLATE_ID)
++{
++    $pdo->prepare('INSERT IGNORE INTO player_maps (user_id, map_template_id) VALUES (?, ?)')
++        ->execute([(int)$userId, (int)$mapTemplateId]);
++    $stmt = $pdo->prepare('SELECT id FROM player_maps WHERE user_id = ? AND map_template_id = ?');
++    $stmt->execute([(int)$userId, (int)$mapTemplateId]);
++    return (int)$stmt->fetchColumn();
++}
+diff --git a/lib/shop_reports.php b/lib/shop_reports.php
+index ae61da4..721b3cd 100644
+--- a/lib/shop_reports.php
++++ b/lib/shop_reports.php
+@@ -17,14 +17,14 @@ const REPORT_WEEK_DAYS     = 7;   // 1 tuần = 7 ngày chơi
+ const ORDER_RETENTION_DAYS = 7;   // nhật ký khách giữ 7 ngày: sang Ngày 8 thì xóa Ngày 1
+ const REPORT_MAX_DAY_ROWS  = 60;  // số dòng "theo ngày" tối đa trả về (tuần / tháng vẫn tính từ TOÀN BỘ ngày)
+ 
+-/** Tiền thuê tháng đầu (đã trả lúc thuê, rentals.price_paid) được tính vào Ngày 1; các ngày khác mặc định 0. */
++/** Tiền thuê tháng đầu (đã trả lúc thuê, player_plots.price_paid) được tính vào Ngày 1; các ngày khác mặc định 0. */
+ function shopDefaultRent(PDO $pdo, array $shop, int $day): float
+ {
+     if ($day !== 1) {
+         return 0.0;
+     }
+     try {
+-        $stmt = $pdo->prepare('SELECT price_paid FROM rentals WHERE property_id = ? AND user_id = ?');
++        $stmt = $pdo->prepare('SELECT price_paid FROM player_plots WHERE property_id = ? AND user_id = ?');
+         $stmt->execute([(int)$shop['property_id'], (int)$shop['owner_user_id']]);
+         $v = $stmt->fetchColumn();
+         return $v === false ? 0.0 : (float)$v;
+diff --git a/public/api/auth/register.php b/public/api/auth/register.php
+index 0560836..7dc126f 100644
+--- a/public/api/auth/register.php
++++ b/public/api/auth/register.php
+@@ -1,6 +1,8 @@
+ <?php
+-// POST api/auth/register.php  { username, email, password }
+-// Đăng ký tài khoản mới, cấp vốn ban đầu (giá trị mặc định của users.balance trong schema), tạo profile mặc định.
++// POST api/auth/register.php  { username, email, password, display_name? }
++// Đăng ký tài khoản mới, cấp vốn ban đầu (giá trị mặc định của users.balance trong schema), tạo profile mặc định
++// và khởi tạo bản đồ RIÊNG, trống hoàn toàn, cho người chơi này.
++// username = định danh đăng nhập, UNIQUE toàn hệ thống. display_name = tên nhân vật, KHÔNG unique (nhiều người được trùng).
+ require_once dirname(__DIR__, 3) . '/lib/shop_helpers.php';
+ require_once dirname(__DIR__, 3) . '/lib/auth_session.php';
+ 
+@@ -10,12 +12,14 @@ header('Cache-Control: no-store');
+ const REGISTER_MAX_EMAIL_LENGTH  = 120; // khớp users.email VARCHAR(120)
+ const REGISTER_MIN_PASSWORD_LEN  = 6;   // khớp kiểm tra phía frontend (login.html)
+ const REGISTER_MAX_PASSWORD_BYTES = 72; // bcrypt chỉ dùng 72 byte đầu: từ chối thay vì âm thầm cắt
++const REGISTER_MAX_DISPLAY_NAME  = 50; // khớp player_profiles.display_name VARCHAR(50)
+ 
+ try {
+     $input    = readJsonBody();
+     $username = $input['username'] ?? null;
+     $email    = $input['email']    ?? null;
+     $password = $input['password'] ?? null;
++    $displayNameRaw = $input['display_name'] ?? null; // tùy chọn
+ 
+     // Phải là chuỗi: mảng/số/bool từ client sẽ làm trim()/strlen() ném TypeError (500)
+     if (!is_string($username) || !is_string($email) || !is_string($password)) {
+@@ -24,6 +28,16 @@ try {
+     $username = trim($username);
+     $email    = trim($email);
+ 
++    // display_name tùy chọn, KHÔNG kiểm tra trùng (nhiều người chơi được dùng chung một tên nhân vật)
++    $displayName = null;
++    if ($displayNameRaw !== null) {
++        if (!is_string($displayNameRaw)) {
++            throw new ApiException("Tên hiển thị không hợp lệ.", 400);
++        }
++        $dn = mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $displayNameRaw) ?? ''), 0, REGISTER_MAX_DISPLAY_NAME);
++        $displayName = $dn === '' ? null : $dn;
++    }
++
+     // Validation
+     $usernameLen = textLength($username);
+     if ($usernameLen < 3 || $usernameLen > 32) {
+@@ -60,7 +74,10 @@ try {
+     $userId = (int)$pdo->lastInsertId();
+ 
+     // Tạo profile mặc định
+-    $pdo->prepare('INSERT INTO player_profiles (user_id) VALUES (?)')->execute([$userId]);
++    $pdo->prepare('INSERT INTO player_profiles (user_id, display_name) VALUES (?, ?)')->execute([$userId, $displayName]);
++
++    // Bản đồ riêng: bắt đầu trống hoàn toàn (không có dòng player_plots nào), không ảnh hưởng người chơi khác
++    ensurePlayerMap($pdo, $userId);
+ 
+     // Đọc số dư thật từ DB để trả về (không hardcode, tránh lệch khi schema đổi vốn ban đầu)
+     $balance = getWalletBalance($pdo, $userId);
+diff --git a/public/api/close-shop.php b/public/api/close-shop.php
+index 9bf5a04..334109d 100644
+--- a/public/api/close-shop.php
++++ b/public/api/close-shop.php
+@@ -7,7 +7,7 @@
+ //  1. Đóng cửa quán nếu đang mở + chốt nốt khách đến lúc đóng (dùng lại shopRuntimeTick, có transaction riêng)
+ //  2. Mở transaction mới: khóa ví -> khóa cửa hàng -> khóa shop_runtime -> khóa kho
+ //  3. THANH LÝ kho: hàng còn lại bán lại cho "nhà cung cấp" với CLOSE_REFUND_RATE x giá vốn, cộng vào ví
+-//  4. Xóa shop_orders, shop_runtime, inventory, shops; GỠ rentals để mặt bằng quay lại thị trường
++//  4. Xóa shop_orders, shop_runtime, inventory, shops; GỠ player_plots của người chơi này để mặt bằng trống lại trên bản đồ của họ
+ //     (tiền thuê đã trả KHÔNG được hoàn)
+ //  5. Ghi sổ transactions (bảng sổ cái giữ nguyên lịch sử thu chi cũ của quán)
+ //
+@@ -132,7 +132,7 @@ try {
+     }
+ 
+     // Trả mặt bằng: gỡ quyền thuê để bản đồ (get-occupied-properties.php) hiện lại "Còn trống"
+-    $pdo->prepare('DELETE FROM rentals WHERE property_id = ? AND user_id = ?')
++    $pdo->prepare('DELETE FROM player_plots WHERE property_id = ? AND user_id = ?')
+         ->execute([(int)$shop['property_id'], $ownerId]);
+ 
+     $pdo->commit();
+diff --git a/public/api/create-shop.php b/public/api/create-shop.php
+index 2b764b2..d9ad746 100644
+--- a/public/api/create-shop.php
++++ b/public/api/create-shop.php
+@@ -8,7 +8,7 @@ require_once dirname(__DIR__, 2) . '/lib/shop_helpers.php';
+ requireMethod('POST');
+ 
+ // ── Bảng thuê mặt bằng. Nếu tên bảng/cột khác thì chỉ sửa 3 dòng này ──
+-const RENTALS_TABLE        = 'rentals';
++const RENTALS_TABLE        = 'player_plots'; // lô đất của TỪNG người chơi (migration 10)
+ const RENTALS_PROPERTY_COL = 'property_id';
+ const RENTALS_USER_COL     = 'user_id';
+ 
+@@ -80,9 +80,9 @@ try {
+         );
+     }
+ 
+-    // 4) Mỗi mặt bằng chỉ có 1 cửa hàng
+-    $stmt = $pdo->prepare('SELECT id FROM shops WHERE property_id = ? FOR UPDATE');
+-    $stmt->execute([$propertyId]);
++    // 4) Mỗi mặt bằng chỉ có 1 cửa hàng — tính trong phạm vi bản đồ của CHÍNH người chơi này
++    $stmt = $pdo->prepare('SELECT id FROM shops WHERE owner_user_id = ? AND property_id = ? FOR UPDATE');
++    $stmt->execute([$ownerUserId, $propertyId]);
+     if ($existing = $stmt->fetch()) {
+         throw new ApiException("Mặt bằng này đã có cửa hàng", 409, ["shop_id" => (int)$existing['id']]);
+     }
+diff --git a/public/api/get-occupied-properties.php b/public/api/get-occupied-properties.php
+index a9d7b51..0f486be 100644
+--- a/public/api/get-occupied-properties.php
++++ b/public/api/get-occupied-properties.php
+@@ -1,9 +1,9 @@
+ <?php
+ // GET api/get-occupied-properties.php
+-// Cho bản đồ biết mặt bằng nào đã có người thuê HOẶC thuộc NPC mà KHÔNG lộ ai là chủ:
+-// trả property_id + is_mine.
+-// is_mine = true chỉ khi chính người chơi đang đăng nhập thuê mặt bằng đó.
+-// Mặt bằng NPC (status='npc') được tính là 'owned' (is_mine=false) từ phía bản đồ.
++// Bản đồ RIÊNG của người chơi đang đăng nhập: trả các lô mà CHÍNH HỌ đã thuê (is_mine = true)
++// và các lô NPC cố định của bản mẫu (is_mine = false, giống nhau với mọi người chơi).
++// Lô do người chơi KHÁC thuê KHÔNG bao giờ xuất hiện ở đây: với người này lô đó vẫn trống.
++// Lần đầu vào bản đồ, bản đồ riêng được khởi tạo trống (player_maps).
+ require_once dirname(__DIR__, 2) . '/lib/shop_helpers.php';
+ 
+ requireMethod('GET');
+@@ -11,36 +11,38 @@ requireMethod('GET');
+ try {
+     $userId = getCurrentUserId(); // 401 nếu chưa đăng nhập
+ 
+-    // Mặt bằng đã có người chơi thuê
+-    $stmt = $pdo->prepare('SELECT property_id, (user_id = ?) AS is_mine FROM rentals ORDER BY property_id');
+-    $stmt->execute([$userId]);
++    // Khởi tạo bản đồ riêng nếu đây là lần đầu (idempotent, chỉ ghi dòng của chính người chơi này)
++    try {
++        ensurePlayerMap($pdo, $userId);
++    } catch (PDOException $e) {
++        error_log('get-occupied-properties: không khởi tạo được player_maps (migration 10 chưa chạy?): ' . $e->getMessage());
++    }
++
++    // Lô người chơi NÀY đã thuê — lọc cứng theo user_id
++    $stmt = $pdo->prepare(
++        'SELECT pp.property_id
++         FROM player_plots pp
++         JOIN properties p ON p.id = pp.property_id
++         WHERE pp.user_id = ? AND p.map_template_id = ?
++         ORDER BY pp.property_id'
++    );
++    $stmt->execute([$userId, DEFAULT_MAP_TEMPLATE_ID]);
+ 
+     $properties = [];
+-    $rented = [];
++    $taken = [];
+     foreach ($stmt->fetchAll() as $row) {
+         $pid = (int)$row['property_id'];
+-        $rented[$pid] = true;
+-        $properties[] = [
+-            "property_id" => $pid,
+-            "is_mine"     => (int)$row['is_mine'] === 1,
+-        ];
++        $taken[$pid] = true;
++        $properties[] = ["property_id" => $pid, "is_mine" => true];
+     }
+ 
+-    // Mặt bằng NPC (không cho thuê, không phải của ai)
+-    try {
+-        $stmt2 = $pdo->prepare("SELECT id AS property_id FROM properties WHERE status = 'npc'");
+-        $stmt2->execute();
+-        foreach ($stmt2->fetchAll() as $row) {
+-            $pid = (int)$row['property_id'];
+-            if (isset($rented[$pid])) continue; // đã xử lý ở trên (không thể xảy ra nhưng phòng thủ)
+-            $properties[] = [
+-                "property_id" => $pid,
+-                "is_mine"     => false,
+-            ];
+-        }
+-    } catch (Exception $e) {
+-        // Bảng properties chưa tồn tại (migration 03 chưa chạy) → bỏ qua, chỉ trả rentals
+-        error_log('get-occupied-properties: bảng properties không có / query lỗi: ' . $e->getMessage());
++    // Lô NPC: thuộc tính cố định của bản mẫu (không phải trạng thái do người chơi tạo ra)
++    $stmt = $pdo->prepare("SELECT id AS property_id FROM properties WHERE kind = 'npc' AND map_template_id = ? ORDER BY id");
++    $stmt->execute([DEFAULT_MAP_TEMPLATE_ID]);
++    foreach ($stmt->fetchAll() as $row) {
++        $pid = (int)$row['property_id'];
++        if (isset($taken[$pid])) continue;
++        $properties[] = ["property_id" => $pid, "is_mine" => false];
+     }
+ 
+     apiRespond(true, "Lấy danh sách mặt bằng đã thuê thành công", ["properties" => $properties]);
+diff --git a/public/api/rent-property.php b/public/api/rent-property.php
+index 4ee75a4..a8de0ea 100644
+--- a/public/api/rent-property.php
++++ b/public/api/rent-property.php
+@@ -1,7 +1,8 @@
+ <?php
+ // POST api/rent-property.php  {property_id}
+ // Người thuê = người đang đăng nhập (getCurrentUserId), KHÔNG nhận user_id từ client.
+-// Thuê mặt bằng: khóa ví -> khóa mặt bằng -> kiểm tra chưa ai thuê -> kiểm tra đủ tiền -> trừ users.balance -> ghi rentals.
++// Mỗi người chơi có bản đồ RIÊNG: thuê lô ở đây chỉ ghi vào player_plots của chính người chơi, người khác vẫn thấy lô đó trống.
++// Thuê mặt bằng: khóa ví -> đọc bản mẫu lô (properties, chỉ-đọc) -> kiểm tra CHÍNH MÌNH chưa thuê -> đủ tiền -> trừ users.balance -> ghi player_plots.
+ // Giá thuê lấy từ bảng properties (server), KHÔNG nhận giá từ frontend.
+ // Gọi lại với cùng user + cùng mặt bằng là an toàn (idempotent): không trừ tiền lần 2, trả already_rented = true.
+ require_once dirname(__DIR__, 2) . '/lib/shop_helpers.php';
+@@ -12,7 +13,7 @@ requireMethod('POST');
+ const PROPERTIES_TABLE        = 'properties';
+ const PROPERTIES_ID_COL       = 'id';
+ const PROPERTIES_PRICE_COL    = 'price';
+-const PROPERTIES_STATUS_COL   = 'status'; // 'available' = còn cho thuê
++const PROPERTIES_KIND_COL     = 'kind';   // 'rentable' = lô thuê được; 'npc' = lô cố định của NPC (thuộc tính của bản mẫu, không phải trạng thái thuê)
+ 
+ try {
+     $userId = getCurrentUserId(); // 401 nếu chưa đăng nhập
+@@ -32,10 +33,11 @@ try {
+         throw new ApiException("Không tìm thấy người chơi", 404);
+     }
+ 
+-    // 2) Khóa dòng mặt bằng để 2 người cùng bấm thuê sẽ được xếp hàng
++    // 2) Đọc bản mẫu lô đất (chỉ-đọc, dùng chung nên KHÔNG khóa: người chơi khác thuê cùng lô không được chặn nhau).
++    //    Hai request của CÙNG người chơi đã được xếp hàng bởi khóa ví ở bước 1; UNIQUE(user_id, property_id) là chốt chặn cuối.
+     $stmt = $pdo->prepare(sprintf(
+-        'SELECT %s AS price, %s AS status FROM %s WHERE %s = ? FOR UPDATE',
+-        PROPERTIES_PRICE_COL, PROPERTIES_STATUS_COL, PROPERTIES_TABLE, PROPERTIES_ID_COL
++        'SELECT %s AS price, %s AS kind FROM %s WHERE %s = ?',
++        PROPERTIES_PRICE_COL, PROPERTIES_KIND_COL, PROPERTIES_TABLE, PROPERTIES_ID_COL
+     ));
+     $stmt->execute([$propertyId]);
+     $property = $stmt->fetch();
+@@ -43,23 +45,19 @@ try {
+         throw new ApiException("Không tìm thấy mặt bằng", 404);
+     }
+ 
+-    // 3) Đã có người thuê chưa?
+-    $stmt = $pdo->prepare('SELECT user_id FROM rentals WHERE property_id = ? FOR UPDATE');
+-    $stmt->execute([$propertyId]);
+-    $existing = $stmt->fetch();
+-    if ($existing) {
+-        if ((int)$existing['user_id'] === $userId) {
+-            $pdo->commit();
+-            apiRespond(true, "Bạn đã thuê mặt bằng này rồi", [
+-                "property_id"    => $propertyId,
+-                "price_paid"     => 0,
+-                "balance"        => $balance,
+-                "already_rented" => true,
+-            ]);
+-        }
+-        throw new ApiException("Mặt bằng này đã có người thuê", 409);
++    // 3) Chính người chơi này đã thuê lô này trên bản đồ của họ chưa? (người khác thuê KHÔNG liên quan)
++    $stmt = $pdo->prepare('SELECT 1 FROM player_plots WHERE user_id = ? AND property_id = ?');
++    $stmt->execute([$userId, $propertyId]);
++    if ($stmt->fetchColumn() !== false) {
++        $pdo->commit();
++        apiRespond(true, "Bạn đã thuê mặt bằng này rồi", [
++            "property_id"    => $propertyId,
++            "price_paid"     => 0,
++            "balance"        => $balance,
++            "already_rented" => true,
++        ]);
+     }
+-    if ($property['status'] !== 'available') {
++    if ($property['kind'] !== 'rentable') {
+         throw new ApiException("Mặt bằng này không còn cho thuê", 409);
+     }
+ 
+@@ -73,13 +71,14 @@ try {
+     }
+     $newBalance = round($balance - $price, 2);
+ 
+-    // 5) Ghi quyền thuê (UNIQUE property_id là chốt chặn cuối cùng chống thuê trùng)
++    // 5) Ghi quyền thuê CHỈ cho người chơi này (UNIQUE(user_id, property_id) là chốt chặn cuối chống thuê trùng của chính họ)
+     try {
+-        $pdo->prepare('INSERT INTO rentals (property_id, user_id, price_paid) VALUES (?, ?, ?)')
+-            ->execute([$propertyId, $userId, $price]);
++        ensurePlayerMap($pdo, $userId);
++        $pdo->prepare('INSERT INTO player_plots (user_id, property_id, price_paid) VALUES (?, ?, ?)')
++            ->execute([$userId, $propertyId, $price]);
+     } catch (PDOException $e) {
+         if ($e->getCode() === '23000') {
+-            throw new ApiException("Mặt bằng này đã có người thuê", 409);
++            throw new ApiException("Bạn đã thuê mặt bằng này rồi", 409);
+         }
+         throw $e;
+     }
+diff --git a/tests/isolation_test.php b/tests/isolation_test.php
+new file mode 100644
+index 0000000..728ef75
+--- /dev/null
++++ b/tests/isolation_test.php
+@@ -0,0 +1,219 @@
++<?php
++// ============================================================================
++// tests/isolation_test.php — kiểm tra "mỗi người chơi có thế giới riêng"
++//
++//   php -S 127.0.0.1:8000 -t public        (terminal 1)
++//   php tests/isolation_test.php           (terminal 2)
++//   Tùy chọn: --base-url=http://127.0.0.1:8000/api   --force (cho phép host không phải localhost)   -v
++//
++// Test tự đăng ký 2 tài khoản tạm (username ngẫu nhiên, tiền tố "iso_") qua API thật, kiểm tra bằng cả HTTP lẫn SQL,
++// rồi XÓA tài khoản tạm (ON DELETE CASCADE dọn sạch phần còn lại). Không đụng dữ liệu của người chơi thật.
++// Cần: PHP curl + pdo_mysql, đã chạy migration tới 10 (php tools/run_migration.php).
++// ============================================================================
++
++if (PHP_SAPI !== 'cli') { exit("CLI only\n"); }
++
++$opts   = getopt('v', ['base-url:', 'force']);
++$base   = rtrim($opts['base-url'] ?? 'http://127.0.0.1:8000/api', '/');
++$host   = strtolower((string)parse_url($base, PHP_URL_HOST));
++$verbose = isset($opts['v']);
++if (!in_array($host, ['127.0.0.1', 'localhost', '::1', '[::1]'], true) && !isset($opts['force'])) {
++    fwrite(STDERR, "Refusing to run against \"$host\" (this suite writes to the database). Use --force.\n");
++    exit(2);
++}
++if (!extension_loaded('curl')) { fwrite(STDERR, "PHP curl extension is required.\n"); exit(2); }
++
++// ── DB (để kiểm tra trực tiếp trạng thái, không chỉ tin vào API) ──
++$cfgPath = dirname(__DIR__) . '/config/config.local.php';
++if (!is_file($cfgPath)) { fwrite(STDERR, "Missing config/config.local.php\n"); exit(2); }
++$cfg = require $cfgPath;
++$pdoOpts = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC];
++if (!empty($cfg['ssl_ca']) && is_file($cfg['ssl_ca'])) {
++    $pdoOpts[PHP_VERSION_ID >= 80400 ? \Pdo\Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA] = $cfg['ssl_ca'];
++}
++$pdo = new PDO(sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $cfg['host'], $cfg['port'], $cfg['database']), $cfg['username'], $cfg['password'], $pdoOpts);
++
++function q(PDO $pdo, string $sql, array $p = []): array { $s = $pdo->prepare($sql); $s->execute($p); return $s->fetchAll(); }
++function val(PDO $pdo, string $sql, array $p = []) { $s = $pdo->prepare($sql); $s->execute($p); $v = $s->fetchColumn(); return $v === false ? null : $v; }
++
++// ── HTTP client với cookie jar riêng cho từng người chơi ──
++final class Client
++{
++    private string $jar;
++    public function __construct(private string $base) { $this->jar = tempnam(sys_get_temp_dir(), 'isojar'); }
++    public function call(string $method, string $path, ?array $body = null): array
++    {
++        $ch = curl_init($this->base . '/' . ltrim($path, '/'));
++        curl_setopt_array($ch, [
++            CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_TIMEOUT => 20,
++            CURLOPT_COOKIEJAR => $this->jar, CURLOPT_COOKIEFILE => $this->jar,
++            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
++        ]);
++        if ($body !== null) { curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body)); }
++        $raw = curl_exec($ch);
++        if ($raw === false) { throw new RuntimeException('HTTP error: ' . curl_error($ch)); }
++        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
++        curl_close($ch);
++        return ['status' => $status, 'json' => json_decode($raw, true), 'raw' => $raw];
++    }
++    public function __destruct() { @unlink($this->jar); }
++}
++
++// ── Mini test harness ──
++$pass = 0; $fail = 0; $failures = [];
++function section(string $t): void { echo "\n\033[1m$t\033[0m\n"; }
++function check(string $name, bool $ok, string $detail = ''): bool
++{
++    global $pass, $fail, $failures;
++    if ($ok) { $pass++; echo "  \033[32mPASS\033[0m  $name\n"; }
++    else { $fail++; $failures[] = $name; echo "  \033[31mFAIL\033[0m  $name" . ($detail !== '' ? "\n        → $detail" : '') . "\n"; }
++    return $ok;
++}
++function snip(array $r): string { return 'HTTP ' . $r['status'] . ' ' . substr((string)$r['raw'], 0, 200); }
++function fnum($v): float { return round((float)$v, 2); }
++
++const PLOT       = 7;      // A7 (14.600.000) — rentable, cùng lô cho cả 2 người chơi
++const PLOT_OTHER = 13;     // B1 — A và B sẽ KHÔNG thuê lô này
++const PLOT_NPC   = 3;      // A3 — lô NPC cố định
++
++$tag = 'iso_' . substr(bin2hex(random_bytes(4)), 0, 8);
++$userA = $tag . '_a'; $userB = $tag . '_b';
++$sharedName = 'Người Chơi Trùng Tên';
++$ids = [];
++register_shutdown_function(function () use ($pdo, $tag) {
++    try { $pdo->prepare("DELETE FROM users WHERE username LIKE ?")->execute([$tag . '\\_%']); } catch (Throwable $e) { fwrite(STDERR, "cleanup failed: " . $e->getMessage() . "\n"); }
++});
++
++echo "\033[1mPer-player isolated world tests\033[0m  base=$base  users=$userA / $userB\n";
++
++try {
++    // Điều kiện tiên quyết: migration 10 đã chạy
++    foreach (['player_maps', 'player_plots', 'map_templates'] as $t) {
++        if (val($pdo, 'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [$t]) < 1) {
++            fwrite(STDERR, "Table `$t` missing — run: php tools/run_migration.php\n"); exit(2);
++        }
++    }
++
++    // ═════════ 1. Danh tính: username UNIQUE, display_name KHÔNG unique ═════════
++    section('1. Identity: username UNIQUE, display_name NOT unique');
++    $A = new Client($base); $B = new Client($base);
++    $rA = $A->call('POST', 'auth/register.php', ['username' => $userA, 'email' => "$userA@example.test", 'password' => 'secret123', 'display_name' => $sharedName]);
++    $rB = $B->call('POST', 'auth/register.php', ['username' => $userB, 'email' => "$userB@example.test", 'password' => 'secret123', 'display_name' => $sharedName]);
++    check('player A registers (HTTP 201)', $rA['status'] === 201, snip($rA));
++    check('player B registers with the SAME display_name (HTTP 201)', $rB['status'] === 201, snip($rB));
++    $idA = (int)($rA['json']['data']['user_id'] ?? 0); $idB = (int)($rB['json']['data']['user_id'] ?? 0);
++    if (!$idA || !$idB) { throw new RuntimeException('could not register test players, cannot continue'); }
++    check('two different accounts (different user ids and usernames)', $idA !== $idB && $userA !== $userB);
++    $dn = q($pdo, 'SELECT user_id, display_name FROM player_profiles WHERE user_id IN (?, ?) ORDER BY user_id', [$idA, $idB]);
++    check('both profiles store the identical display_name', count($dn) === 2 && $dn[0]['display_name'] === $sharedName && $dn[1]['display_name'] === $sharedName, json_encode($dn));
++    $meB = $B->call('GET', 'auth/me.php');
++    check('me.php of B reports the shared display_name and B\'s own username', ($meB['json']['data']['profile']['display_name'] ?? null) === $sharedName && ($meB['json']['data']['username'] ?? null) === $userB, snip($meB));
++
++    $dupExact = (new Client($base))->call('POST', 'auth/register.php', ['username' => $userA, 'email' => "other_$userA@example.test", 'password' => 'secret123']);
++    check('registering an existing username is rejected (HTTP 409)', $dupExact['status'] === 409, snip($dupExact));
++    $dupCase = (new Client($base))->call('POST', 'auth/register.php', ['username' => strtoupper($userA), 'email' => "case_$userA@example.test", 'password' => 'secret123']);
++    check('username uniqueness is case-insensitive (HTTP 409)', $dupCase['status'] === 409, snip($dupCase));
++    check('still exactly one user row per username', (int)val($pdo, 'SELECT COUNT(*) FROM users WHERE username = ?', [$userA]) === 1);
++
++    $uniqUsername = (int)val($pdo, "SELECT COUNT(*) FROM (SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' GROUP BY INDEX_NAME HAVING SUM(NON_UNIQUE) = 0 AND COUNT(*) = 1 AND MAX(COLUMN_NAME) = 'username') t");
++    check('schema: UNIQUE index on users.username', $uniqUsername >= 1);
++    $uniqDisplay = (int)val($pdo, "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'player_profiles' AND COLUMN_NAME = 'display_name' AND NON_UNIQUE = 0");
++    check('schema: NO unique index on player_profiles.display_name', $uniqDisplay === 0);
++
++    // ═════════ 2. Fresh start ═════════
++    section('2. Fresh start: every new player gets an empty private map');
++    foreach ([['A', $idA, $A], ['B', $idB, $B]] as [$n, $id, $c]) {
++        check("player $n has a player_maps row", (int)val($pdo, 'SELECT COUNT(*) FROM player_maps WHERE user_id = ?', [$id]) === 1);
++        check("player $n has 0 rented plots", (int)val($pdo, 'SELECT COUNT(*) FROM player_plots WHERE user_id = ?', [$id]) === 0);
++        $occ = $c->call('GET', 'get-occupied-properties.php');
++        $mine = array_filter($occ['json']['data']['properties'] ?? [], fn($p) => !empty($p['is_mine']));
++        check("player $n's map shows no rented plot (only fixed NPC plots)", $occ['status'] === 200 && count($mine) === 0, snip($occ));
++    }
++    $anon = (new Client($base))->call('GET', 'get-occupied-properties.php');
++    check('map endpoint requires login (HTTP 401)', $anon['status'] === 401, snip($anon));
++
++    // ═════════ 3. Thuê cùng một lô ═════════
++    section('3. Player A rents plot #' . PLOT . ' — only A\'s state changes');
++    $balA0 = fnum(val($pdo, 'SELECT balance FROM users WHERE id = ?', [$idA]));
++    $balB0 = fnum(val($pdo, 'SELECT balance FROM users WHERE id = ?', [$idB]));
++    $price = fnum(val($pdo, 'SELECT price FROM properties WHERE id = ?', [PLOT]));
++    $rent = $A->call('POST', 'rent-property.php', ['property_id' => PLOT]);
++    check('A rents the plot (HTTP 201)', $rent['status'] === 201, snip($rent));
++    check('A\'s balance dropped by exactly the plot price', fnum(val($pdo, 'SELECT balance FROM users WHERE id = ?', [$idA])) === round($balA0 - $price, 2));
++    check('exactly one player_plots row for A on that plot', (int)val($pdo, 'SELECT COUNT(*) FROM player_plots WHERE user_id = ? AND property_id = ?', [$idA, PLOT]) === 1);
++    check('NO player_plots row for B on that plot', (int)val($pdo, 'SELECT COUNT(*) FROM player_plots WHERE user_id = ? AND property_id = ?', [$idB, PLOT]) === 0);
++    check('B\'s balance is untouched', fnum(val($pdo, 'SELECT balance FROM users WHERE id = ?', [$idB])) === $balB0);
++    $occA = $A->call('GET', 'get-occupied-properties.php')['json']['data']['properties'] ?? [];
++    $occB = $B->call('GET', 'get-occupied-properties.php')['json']['data']['properties'] ?? [];
++    $inA = array_values(array_filter($occA, fn($p) => (int)$p['property_id'] === PLOT));
++    $inB = array_values(array_filter($occB, fn($p) => (int)$p['property_id'] === PLOT));
++    check('A\'s map shows the plot as rented by A (is_mine = true)', count($inA) === 1 && $inA[0]['is_mine'] === true, json_encode($inA));
++    check('B\'s map shows the SAME plot as completely empty/unrented', count($inB) === 0, json_encode($inB));
++
++    // ═════════ 4. B thuê cùng lô ═════════
++    section('4. Player B can rent the very same plot independently');
++    $planA = q($pdo, 'SELECT id, price_paid, created_at FROM player_plots WHERE user_id = ? ORDER BY id', [$idA]);
++    $rentB = $B->call('POST', 'rent-property.php', ['property_id' => PLOT]);
++    check('B rents plot #' . PLOT . ' too (HTTP 201, NOT 409 "already rented")', $rentB['status'] === 201, snip($rentB));
++    check('B\'s balance dropped by the plot price', fnum(val($pdo, 'SELECT balance FROM users WHERE id = ?', [$idB])) === round($balB0 - $price, 2));
++    check('A\'s plot rows are byte-for-byte unchanged by B\'s action', q($pdo, 'SELECT id, price_paid, created_at FROM player_plots WHERE user_id = ? ORDER BY id', [$idA]) === $planA);
++    check('A\'s balance unchanged by B\'s action', fnum(val($pdo, 'SELECT balance FROM users WHERE id = ?', [$idA])) === round($balA0 - $price, 2));
++    check('plot #' . PLOT . ' now has two independent rows (one per player)', (int)val($pdo, 'SELECT COUNT(DISTINCT user_id) FROM player_plots WHERE property_id = ? AND user_id IN (?, ?)', [PLOT, $idA, $idB]) === 2);
++    $again = $A->call('POST', 'rent-property.php', ['property_id' => PLOT]);
++    check('A renting the same plot again is idempotent (already_rented, no second charge)', $again['status'] === 200 && ($again['json']['data']['already_rented'] ?? false) === true && fnum(val($pdo, 'SELECT balance FROM users WHERE id = ?', [$idA])) === round($balA0 - $price, 2), snip($again));
++    $npc = $A->call('POST', 'rent-property.php', ['property_id' => PLOT_NPC]);
++    check('fixed NPC plots stay unrentable for everyone (HTTP 409)', $npc['status'] === 409, snip($npc));
++
++    // ═════════ 5. Cửa hàng độc lập ═════════
++    section('5. Shops are private too (same plot, two independent shops)');
++    $bt = (int)val($pdo, 'SELECT id FROM business_types ORDER BY required_capital ASC, id ASC LIMIT 1');
++    $sA = $A->call('POST', 'create-shop.php', ['property_id' => PLOT, 'business_type_id' => $bt, 'name' => 'Quán của A']);
++    $sB = $B->call('POST', 'create-shop.php', ['property_id' => PLOT, 'business_type_id' => $bt, 'name' => 'Quán của B']);
++    check('A opens a shop on the plot (HTTP 201)', $sA['status'] === 201, snip($sA));
++    check('B opens a shop on the SAME plot (HTTP 201, not 409)', $sB['status'] === 201, snip($sB));
++    $shopA = (int)($sA['json']['data']['shop_id'] ?? 0); $shopB = (int)($sB['json']['data']['shop_id'] ?? 0);
++    check('two distinct shops with distinct owners', $shopA && $shopB && $shopA !== $shopB && (int)val($pdo, 'SELECT owner_user_id FROM shops WHERE id = ?', [$shopA]) === $idA && (int)val($pdo, 'SELECT owner_user_id FROM shops WHERE id = ?', [$shopB]) === $idB);
++    $dupShop = $A->call('POST', 'create-shop.php', ['property_id' => PLOT, 'business_type_id' => $bt, 'name' => 'Trùng']);
++    check('A cannot open a second shop on their own plot (HTTP 409)', $dupShop['status'] === 409, snip($dupShop));
++    $listB = $B->call('GET', 'get-shops.php')['json']['data']['shops'] ?? [];
++    check('B\'s shop list contains only B\'s shop', count($listB) === 1 && (int)$listB[0]['shop_id'] === $shopB, json_encode($listB));
++    $peek = $B->call('GET', 'get-shops.php?shop_id=' . $shopA);
++    check('B cannot read A\'s shop (HTTP 403/404)', in_array($peek['status'], [403, 404], true), snip($peek));
++    $noPlot = $B->call('POST', 'create-shop.php', ['property_id' => PLOT_OTHER, 'business_type_id' => $bt, 'name' => 'Chưa thuê']);
++    check('cannot open a shop on a plot you have not rented (HTTP 403)', $noPlot['status'] === 403, snip($noPlot));
++
++    // ═════════ 6. Ràng buộc DB ═════════
++    section('6. Database constraints (defence in depth, bypassing the API)');
++    $threw = function (callable $f): ?string { try { $f(); return null; } catch (PDOException $e) { return (string)$e->getCode(); } };
++    check('DB rejects a duplicate (user_id, property_id) in player_plots', $threw(fn() => q($pdo, 'INSERT INTO player_plots (user_id, property_id, price_paid) VALUES (?, ?, 0)', [$idA, PLOT])) === '23000');
++    check('DB rejects a shop on a plot its owner does not rent (composite FK)', $threw(fn() => q($pdo, 'INSERT INTO shops (owner_user_id, property_id, business_type_id, name) VALUES (?, ?, ?, ?)', [$idB, PLOT_OTHER, $bt, 'x'])) === '23000');
++    check('DB rejects two shops by one owner on one plot', $threw(fn() => q($pdo, 'INSERT INTO shops (owner_user_id, property_id, business_type_id, name) VALUES (?, ?, ?, ?)', [$idA, PLOT, $bt, 'x'])) === '23000');
++    check('DB rejects a player_maps duplicate', $threw(fn() => q($pdo, 'INSERT INTO player_maps (user_id, map_template_id) VALUES (?, 1)', [$idA])) === '23000');
++
++    // ═════════ 7. Đóng cửa hàng chỉ ảnh hưởng người đóng ═════════
++    section('7. A closes their shop — B\'s world is untouched');
++    $close = $A->call('POST', 'close-shop.php', ['shop_id' => $shopA, 'confirm_name' => 'Quán của A']);
++    check('A closes the shop (HTTP 200)', $close['status'] === 200, snip($close));
++    check('A\'s plot is released', (int)val($pdo, 'SELECT COUNT(*) FROM player_plots WHERE user_id = ? AND property_id = ?', [$idA, PLOT]) === 0);
++    check('B still rents the plot and still owns their shop', (int)val($pdo, 'SELECT COUNT(*) FROM player_plots WHERE user_id = ? AND property_id = ?', [$idB, PLOT]) === 1 && (int)val($pdo, 'SELECT COUNT(*) FROM shops WHERE id = ? AND owner_user_id = ?', [$shopB, $idB]) === 1);
++    $occB2 = $B->call('GET', 'get-occupied-properties.php')['json']['data']['properties'] ?? [];
++    check('B\'s map still shows the plot as theirs', count(array_filter($occB2, fn($p) => (int)$p['property_id'] === PLOT && $p['is_mine'] === true)) === 1);
++
++    // ═════════ 8. Xóa tài khoản dọn sạch (CASCADE) ═════════
++    section('8. ON DELETE CASCADE: deleting a player removes only that player\'s world');
++    q($pdo, 'DELETE FROM users WHERE id = ?', [$idB]);
++    $left = [];
++    foreach (['player_maps' => 'user_id', 'player_plots' => 'user_id', 'shops' => 'owner_user_id', 'player_profiles' => 'user_id', 'transactions' => 'user_id'] as $t => $col) {
++        $left[$t] = (int)val($pdo, "SELECT COUNT(*) FROM `$t` WHERE `$col` = ?", [$idB]);
++    }
++    check('no rows left for deleted player B in any save table', array_sum($left) === 0, json_encode($left));
++    check('no orphan shop children for B\'s shop', (int)val($pdo, 'SELECT COUNT(*) FROM shop_runtime WHERE shop_id = ?', [$shopB]) + (int)val($pdo, 'SELECT COUNT(*) FROM inventory WHERE shop_id = ?', [$shopB]) === 0);
++    check('player A (and their map) is unaffected by B\'s deletion', (int)val($pdo, 'SELECT COUNT(*) FROM player_maps WHERE user_id = ?', [$idA]) === 1 && (int)val($pdo, 'SELECT COUNT(*) FROM users WHERE id = ?', [$idA]) === 1);
++} catch (Throwable $e) {
++    check('suite ran to completion without an unexpected exception', false, get_class($e) . ': ' . $e->getMessage());
++}
++
++echo "\n" . str_repeat('-', 64) . "\n";
++echo "\033[32m$pass passed\033[0m, " . ($fail ? "\033[1;31m$fail failed\033[0m" : '0 failed') . "\n";
++foreach ($failures as $f) { echo "  - $f\n"; }
++exit($fail > 0 ? 1 : 0);
+diff --git a/tests/shop_test.php b/tests/shop_test.php
+index 29e91b2..4513387 100644
+--- a/tests/shop_test.php
++++ b/tests/shop_test.php
+@@ -41,7 +41,7 @@ const RICH_BALANCE         = 200000000.0;
+ const T_WALLET_TABLE       = 'users';
+ const T_WALLET_ID_COL      = 'id';
+ const T_WALLET_BALANCE_COL = 'balance';
+-const T_RENTALS_TABLE      = 'rentals';      // same 3 names as RENTALS_* in public/api/create-shop.php
++const T_RENTALS_TABLE      = 'player_plots'; // same 3 names as RENTALS_* in public/api/create-shop.php (per-player plots, migration 10)
+ const T_RENTALS_PROP_COL   = 'property_id';
+ const T_RENTALS_USER_COL   = 'user_id';
+ 
+@@ -316,6 +316,7 @@ final class Cleanup
+             $this->db->run("DELETE FROM shops WHERE id IN ($in)");
+         }
+         $this->db->run(sprintf('DELETE FROM %s WHERE %s IN (%s)', T_RENTALS_TABLE, T_RENTALS_PROP_COL, $props));
++        $this->db->run("DELETE FROM properties WHERE id IN ($props)"); // synthetic plot templates created by the setup below
+     }
+ 
+     public function run(): void
+@@ -407,12 +408,16 @@ try {
+     // Both players are rich enough to open a shop; each one rents one synthetic property (rows removed by Cleanup)
+     $db->setBalance($uidA, RICH_BALANCE);
+     $db->setBalance($uidB, RICH_BALANCE);
++    // player_plots.property_id is a FK to properties(id): create the two synthetic plot templates first (removed by Cleanup)
++    $tplSql = "INSERT IGNORE INTO properties (id, code, traffic, area, price, kind) VALUES (?, ?, 50, 40, 1000000, 'rentable')";
++    $db->run($tplSql, [PROP_A, 'T' . PROP_A]);
++    $db->run($tplSql, [PROP_B, 'T' . PROP_B]);
+     $rentSql = sprintf('INSERT INTO %s (%s, %s, price_paid) VALUES (?, ?, 0)', T_RENTALS_TABLE, T_RENTALS_PROP_COL, T_RENTALS_USER_COL);
+     $db->run($rentSql, [PROP_A, $uidA]);
+     $db->run($rentSql, [PROP_B, $uidB]);
+ } catch (PDOException $e) {
+     abort_run('Database setup failed: ' . $e->getMessage()
+-        . "\n  (If the rentals table has other column names, edit the T_RENTALS_* constants at the top of this file.)");
++        . "\n  (If the player_plots table has other column names, edit the T_RENTALS_* constants at the top of this file.)");
+ }
+ 
+ // Sessions: one per player + one anonymous client
+diff --git a/tools/run_migration.php b/tools/run_migration.php
+index 8dcf3da..ae088d9 100644
+--- a/tools/run_migration.php
++++ b/tools/run_migration.php
+@@ -1,7 +1,7 @@
+ <?php
+ // ============================================================
+ // tools/run_migration.php
+-// Chạy tất cả 4 file migration theo đúng thứ tự vào defaultdb
++// Chạy tất cả file migration (00 -> 10) theo đúng thứ tự vào database trong config.local.php
+ // Cách dùng: php tools/run_migration.php
+ // ============================================================
+ 
+@@ -54,6 +54,7 @@ $migrations = [
+     '07_product_emoji.sql',
+     '08_game_days_reports.sql',
+     '09_inventory_max_stock.sql',
++    '10_per_player_world.sql',
+ ];
+ 
+ $migrationDir = $root . '/database/migrations/';

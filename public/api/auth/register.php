@@ -1,6 +1,8 @@
 <?php
-// POST api/auth/register.php  { username, email, password }
-// Đăng ký tài khoản mới, cấp vốn ban đầu (giá trị mặc định của users.balance trong schema), tạo profile mặc định.
+// POST api/auth/register.php  { username, email, password, display_name? }
+// Đăng ký tài khoản mới, cấp vốn ban đầu (giá trị mặc định của users.balance trong schema), tạo profile mặc định
+// và khởi tạo bản đồ RIÊNG, trống hoàn toàn, cho người chơi này.
+// username = định danh đăng nhập, UNIQUE toàn hệ thống. display_name = tên nhân vật, KHÔNG unique (nhiều người được trùng).
 require_once dirname(__DIR__, 3) . '/lib/shop_helpers.php';
 require_once dirname(__DIR__, 3) . '/lib/auth_session.php';
 
@@ -10,12 +12,14 @@ header('Cache-Control: no-store');
 const REGISTER_MAX_EMAIL_LENGTH  = 120; // khớp users.email VARCHAR(120)
 const REGISTER_MIN_PASSWORD_LEN  = 6;   // khớp kiểm tra phía frontend (login.html)
 const REGISTER_MAX_PASSWORD_BYTES = 72; // bcrypt chỉ dùng 72 byte đầu: từ chối thay vì âm thầm cắt
+const REGISTER_MAX_DISPLAY_NAME  = 50; // khớp player_profiles.display_name VARCHAR(50)
 
 try {
     $input    = readJsonBody();
     $username = $input['username'] ?? null;
     $email    = $input['email']    ?? null;
     $password = $input['password'] ?? null;
+    $displayNameRaw = $input['display_name'] ?? null; // tùy chọn
 
     // Phải là chuỗi: mảng/số/bool từ client sẽ làm trim()/strlen() ném TypeError (500)
     if (!is_string($username) || !is_string($email) || !is_string($password)) {
@@ -23,6 +27,16 @@ try {
     }
     $username = trim($username);
     $email    = trim($email);
+
+    // display_name tùy chọn, KHÔNG kiểm tra trùng (nhiều người chơi được dùng chung một tên nhân vật)
+    $displayName = null;
+    if ($displayNameRaw !== null) {
+        if (!is_string($displayNameRaw)) {
+            throw new ApiException("Tên hiển thị không hợp lệ.", 400);
+        }
+        $dn = mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $displayNameRaw) ?? ''), 0, REGISTER_MAX_DISPLAY_NAME);
+        $displayName = $dn === '' ? null : $dn;
+    }
 
     // Validation
     $usernameLen = textLength($username);
@@ -60,7 +74,10 @@ try {
     $userId = (int)$pdo->lastInsertId();
 
     // Tạo profile mặc định
-    $pdo->prepare('INSERT INTO player_profiles (user_id) VALUES (?)')->execute([$userId]);
+    $pdo->prepare('INSERT INTO player_profiles (user_id, display_name) VALUES (?, ?)')->execute([$userId, $displayName]);
+
+    // Bản đồ riêng: bắt đầu trống hoàn toàn (không có dòng player_plots nào), không ảnh hưởng người chơi khác
+    ensurePlayerMap($pdo, $userId);
 
     // Đọc số dư thật từ DB để trả về (không hardcode, tránh lệch khi schema đổi vốn ban đầu)
     $balance = getWalletBalance($pdo, $userId);

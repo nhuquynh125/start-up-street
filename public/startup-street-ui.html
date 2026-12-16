@@ -469,9 +469,9 @@ tr:hover td{background:var(--bg-highlight)}
       }
       sel.value = String(shop.shop_id);
 
-      // Menu trong game.js hiện chỉ có đồ uống (loại hình id = 1)
+      // Quầy phục vụ trực tiếp hỗ trợ đầy đủ 6 loại hình kinh doanh
       if (Number(shop.business_type_id) !== 1) {
-        showNotice('warn', 'Màn hình bán hàng hiện chỉ hỗ trợ menu "Trà sữa & đồ uống". Cửa hàng "' + shop.business_type_name + '" chưa bán được ở đây, bạn vẫn nhập hàng được ở trang Kho hàng.');
+        showNotice('warn', 'Cửa hàng "' + shop.business_type_name + '" phục vụ khách trực tiếp tại màn hình Quầy phục vụ — bấm "Vào cửa hàng" để chế biến và giao món cho khách!');
       }
     })
     .catch(err => showNotice('error', err.message));

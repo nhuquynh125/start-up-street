@@ -1,9 +1,9 @@
 <?php
 // GET api/get-occupied-properties.php
-// Cho bản đồ biết mặt bằng nào đã có người thuê HOẶC thuộc NPC mà KHÔNG lộ ai là chủ:
-// trả property_id + is_mine.
-// is_mine = true chỉ khi chính người chơi đang đăng nhập thuê mặt bằng đó.
-// Mặt bằng NPC (status='npc') được tính là 'owned' (is_mine=false) từ phía bản đồ.
+// Bản đồ RIÊNG của người chơi đang đăng nhập: trả các lô mà CHÍNH HỌ đã thuê (is_mine = true)
+// và các lô NPC cố định của bản mẫu (is_mine = false, giống nhau với mọi người chơi).
+// Lô do người chơi KHÁC thuê KHÔNG bao giờ xuất hiện ở đây: với người này lô đó vẫn trống.
+// Lần đầu vào bản đồ, bản đồ riêng được khởi tạo trống (player_maps).
 require_once dirname(__DIR__, 2) . '/lib/shop_helpers.php';
 
 requireMethod('GET');
@@ -11,36 +11,38 @@ requireMethod('GET');
 try {
     $userId = getCurrentUserId(); // 401 nếu chưa đăng nhập
 
-    // Mặt bằng đã có người chơi thuê
-    $stmt = $pdo->prepare('SELECT property_id, (user_id = ?) AS is_mine FROM rentals ORDER BY property_id');
-    $stmt->execute([$userId]);
-
-    $properties = [];
-    $rented = [];
-    foreach ($stmt->fetchAll() as $row) {
-        $pid = (int)$row['property_id'];
-        $rented[$pid] = true;
-        $properties[] = [
-            "property_id" => $pid,
-            "is_mine"     => (int)$row['is_mine'] === 1,
-        ];
+    // Khởi tạo bản đồ riêng nếu đây là lần đầu (idempotent, chỉ ghi dòng của chính người chơi này)
+    try {
+        ensurePlayerMap($pdo, $userId);
+    } catch (PDOException $e) {
+        error_log('get-occupied-properties: không khởi tạo được player_maps (migration 10 chưa chạy?): ' . $e->getMessage());
     }
 
-    // Mặt bằng NPC (không cho thuê, không phải của ai)
-    try {
-        $stmt2 = $pdo->prepare("SELECT id AS property_id FROM properties WHERE status = 'npc'");
-        $stmt2->execute();
-        foreach ($stmt2->fetchAll() as $row) {
-            $pid = (int)$row['property_id'];
-            if (isset($rented[$pid])) continue; // đã xử lý ở trên (không thể xảy ra nhưng phòng thủ)
-            $properties[] = [
-                "property_id" => $pid,
-                "is_mine"     => false,
-            ];
-        }
-    } catch (Exception $e) {
-        // Bảng properties chưa tồn tại (migration 03 chưa chạy) → bỏ qua, chỉ trả rentals
-        error_log('get-occupied-properties: bảng properties không có / query lỗi: ' . $e->getMessage());
+    // Lô người chơi NÀY đã thuê — lọc cứng theo user_id
+    $stmt = $pdo->prepare(
+        'SELECT pp.property_id
+         FROM player_plots pp
+         JOIN properties p ON p.id = pp.property_id
+         WHERE pp.user_id = ? AND p.map_template_id = ?
+         ORDER BY pp.property_id'
+    );
+    $stmt->execute([$userId, DEFAULT_MAP_TEMPLATE_ID]);
+
+    $properties = [];
+    $taken = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $pid = (int)$row['property_id'];
+        $taken[$pid] = true;
+        $properties[] = ["property_id" => $pid, "is_mine" => true];
+    }
+
+    // Lô NPC: thuộc tính cố định của bản mẫu (không phải trạng thái do người chơi tạo ra)
+    $stmt = $pdo->prepare("SELECT id AS property_id FROM properties WHERE kind = 'npc' AND map_template_id = ? ORDER BY id");
+    $stmt->execute([DEFAULT_MAP_TEMPLATE_ID]);
+    foreach ($stmt->fetchAll() as $row) {
+        $pid = (int)$row['property_id'];
+        if (isset($taken[$pid])) continue;
+        $properties[] = ["property_id" => $pid, "is_mine" => false];
     }
 
     apiRespond(true, "Lấy danh sách mặt bằng đã thuê thành công", ["properties" => $properties]);

@@ -7,7 +7,7 @@
 //  1. Đóng cửa quán nếu đang mở + chốt nốt khách đến lúc đóng (dùng lại shopRuntimeTick, có transaction riêng)
 //  2. Mở transaction mới: khóa ví -> khóa cửa hàng -> khóa shop_runtime -> khóa kho
 //  3. THANH LÝ kho: hàng còn lại bán lại cho "nhà cung cấp" với CLOSE_REFUND_RATE x giá vốn, cộng vào ví
-//  4. Xóa shop_orders, shop_runtime, inventory, shops; GỠ rentals để mặt bằng quay lại thị trường
+//  4. Xóa shop_orders, shop_runtime, inventory, shops; GỠ player_plots của người chơi này để mặt bằng trống lại trên bản đồ của họ
 //     (tiền thuê đã trả KHÔNG được hoàn)
 //  5. Ghi sổ transactions (bảng sổ cái giữ nguyên lịch sử thu chi cũ của quán)
 //
@@ -132,7 +132,7 @@ try {
     }
 
     // Trả mặt bằng: gỡ quyền thuê để bản đồ (get-occupied-properties.php) hiện lại "Còn trống"
-    $pdo->prepare('DELETE FROM rentals WHERE property_id = ? AND user_id = ?')
+    $pdo->prepare('DELETE FROM player_plots WHERE property_id = ? AND user_id = ?')
         ->execute([(int)$shop['property_id'], $ownerId]);
 
     $pdo->commit();

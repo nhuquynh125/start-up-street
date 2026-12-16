@@ -27,7 +27,8 @@ try {
         throw new ApiException("Cỡ ly không hợp lệ (M hoặc L)", 400);
     }
 
-    apiRespond(false, "Bán thủ công đã tắt: khách đến mua tự động khi quán mở cửa.", null, 410); // 404 / 403
+    requireOwnedShop($pdo, $shopId, $ownerId); // 404 / 403
+    apiRespond(false, "Bán tự động đã chuyển sang phục vụ từng khách tại quầy (serve-order.php).", null, 410);
 
     $pdo->beginTransaction();
 

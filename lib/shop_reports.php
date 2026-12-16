@@ -17,14 +17,14 @@ const REPORT_WEEK_DAYS     = 7;   // 1 tuần = 7 ngày chơi
 const ORDER_RETENTION_DAYS = 7;   // nhật ký khách giữ 7 ngày: sang Ngày 8 thì xóa Ngày 1
 const REPORT_MAX_DAY_ROWS  = 60;  // số dòng "theo ngày" tối đa trả về (tuần / tháng vẫn tính từ TOÀN BỘ ngày)
 
-/** Tiền thuê tháng đầu (đã trả lúc thuê, rentals.price_paid) được tính vào Ngày 1; các ngày khác mặc định 0. */
+/** Tiền thuê tháng đầu (đã trả lúc thuê, player_plots.price_paid) được tính vào Ngày 1; các ngày khác mặc định 0. */
 function shopDefaultRent(PDO $pdo, array $shop, int $day): float
 {
     if ($day !== 1) {
         return 0.0;
     }
     try {
-        $stmt = $pdo->prepare('SELECT price_paid FROM rentals WHERE property_id = ? AND user_id = ?');
+        $stmt = $pdo->prepare('SELECT price_paid FROM player_plots WHERE property_id = ? AND user_id = ?');
         $stmt->execute([(int)$shop['property_id'], (int)$shop['owner_user_id']]);
         $v = $stmt->fetchColumn();
         return $v === false ? 0.0 : (float)$v;
@@ -59,7 +59,7 @@ function shopDayOrderTotals(PDO $pdo, int $shopId, int $day): array
             $out['served']  = (int)$row['c'];
             $out['revenue'] = (float)$row['t'];
             $out['cost']    = (float)$row['k'];
-        } else {
+        } elseif ($row['status'] === 'missed') {
             $out['missed'] = (int)$row['c'];
         }
     }

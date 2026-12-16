@@ -21,6 +21,7 @@ const WALLET_BALANCE_COL = 'balance';
 const DEFAULT_MARKUP = 1.5;   // giá bán mặc định = giá vốn x 1.5 (khớp với get-shop-products.php)
 const MAX_RESTOCK_QTY = 9999; // chặn nhập quá nhiều trong 1 lần
 const MAX_SALE_QTY    = 999;  // chặn bán quá nhiều trong 1 lần
+const DEFAULT_MAP_TEMPLATE_ID = 1; // map_templates.id của bản đồ Startup Street (migration 10)
 const MAX_STOCK_PER_PRODUCT = 40; // sức chứa kho mỗi món, khớp MAX_STOCK trong wallet-api.js
 class ApiException extends Exception
 {
@@ -250,4 +251,18 @@ function deductShopInventoryAndAddBalance(PDO $pdo, $shopId, $productId, $quanti
         }
         throw $e;
     }
+}
+
+/**
+ * Khởi tạo bản đồ RIÊNG của người chơi (instance) nếu chưa có: lần đầu vào map = 100% trống, chưa thuê lô nào.
+ * Idempotent (UNIQUE(user_id, map_template_id)), an toàn gọi ở mọi request. Trả về player_maps.id.
+ * Chỉ ghi vào dòng của CHÍNH người chơi này — không đụng tới trạng thái của ai khác.
+ */
+function ensurePlayerMap(PDO $pdo, $userId, $mapTemplateId = DEFAULT_MAP_TEMPLATE_ID)
+{
+    $pdo->prepare('INSERT IGNORE INTO player_maps (user_id, map_template_id) VALUES (?, ?)')
+        ->execute([(int)$userId, (int)$mapTemplateId]);
+    $stmt = $pdo->prepare('SELECT id FROM player_maps WHERE user_id = ? AND map_template_id = ?');
+    $stmt->execute([(int)$userId, (int)$mapTemplateId]);
+    return (int)$stmt->fetchColumn();
 }

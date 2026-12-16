@@ -94,8 +94,11 @@ flowchart LR
 erDiagram
     users ||--|| player_profiles : "có"
     users ||--o{ personal_expenses : "ghi"
-    users ||--o{ rentals : "thuê"
-    properties ||--o| rentals : "được thuê"
+    users ||--o{ player_plots : "thuê (bản đồ riêng)"
+    properties ||--o{ player_plots : "bản mẫu lô đất"
+    users ||--o{ player_maps : "bản đồ riêng"
+    map_templates ||--o{ properties : "gồm"
+    map_templates ||--o{ player_maps : "bản mẫu"
     users ||--o{ shops : "sở hữu"
     properties ||--o| shops : "đặt tại"
     business_types ||--o{ shops : "loại hình"
@@ -203,7 +206,8 @@ erDiagram
 - Mọi thao tác động tới tiền/kho chạy trong **transaction InnoDB** với `SELECT ... FOR UPDATE`.
 - **Thứ tự khóa cố định**: `ví → cửa hàng → shop_runtime → kho` để tránh deadlock.
 - Trừ tiền **nguyên tử**: `UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?` (kiểm tra số dư ngay trong câu lệnh).
-- Ràng buộc **UNIQUE** ở tầng DB là chốt chặn cuối cùng: `rentals.property_id`, `shops.property_id`, `inventory(shop_id, product_id)`, `shop_daily_reports(shop_id, day_number)`.
+- Ràng buộc **UNIQUE** ở tầng DB là chốt chặn cuối cùng: `users.username`, `player_plots(user_id, property_id)`, `player_maps(user_id, map_template_id)`, `shops(owner_user_id, property_id)`, `inventory(shop_id, product_id)`, `shop_daily_reports(shop_id, day_number)`.
+- **Mỗi người chơi có thế giới riêng**: bảng mẫu (`map_templates`, `properties`, `business_types`, `products` có `shop_id` NULL) chỉ-đọc và dùng chung; mọi trạng thái "ai thuê / ai sở hữu" nằm ở bảng theo người chơi (`player_maps`, `player_plots`, `shops` và các bảng con) với FK `ON DELETE CASCADE`. Người A thuê lô A7 không ảnh hưởng gì tới bản đồ của người B; người mới luôn bắt đầu với bản đồ trống. `username` là định danh đăng nhập (UNIQUE, không phân biệt hoa thường); `display_name` KHÔNG unique.
 - Sổ cái `transactions` là **tùy chọn**: lỗi ghi sổ không làm hỏng giao dịch chính.
 
 ---
@@ -242,13 +246,14 @@ Chạy theo thứ tự, **idempotent** (chạy lại nhiều lần vẫn an toà
 | `00_users_auth.sql` | `users`, `player_profiles`, `personal_expenses` |
 | `01_simulation_finance.sql` | `transactions`, `cycle_reports`, `cycle_sales_detail` |
 | `02_shops_inventory.sql` | `business_types`, `products`, `shops`, `inventory` + dữ liệu mẫu (6 loại hình × 4 sản phẩm) |
-| `03_properties_rentals.sql` | `properties` (48 lô), `rentals` |
+| `03_properties_rentals.sql` | `properties` (48 lô, bản mẫu chỉ-đọc) |
 | `04_shop_runtime.sql` | `shop_runtime`, `shop_orders` |
 | `05_custom_products.sql` | Thêm `products.shop_id` (món riêng của cửa hàng) |
 | `06_settlement.sql` | Cột két quán / mốc chốt ca / mốc thu phí (cơ chế cũ) |
 | `07_product_emoji.sql` | `products.emoji`, `products.default_price` |
 | `08_game_days_reports.sql` | Ngày chơi, `shop_daily_reports`, `shop_orders.cost` + `day_number`, `rent_paid_until_day` |
 | `09_inventory_max_stock.sql` | `inventory.max_stock` |
+| `10_per_player_world.sql` | Thế giới riêng cho từng người chơi: `map_templates`, `player_maps`, `player_plots` (chuyển dữ liệu từ `rentals`, đổi tên bảng cũ thành `_legacy_rentals`), unique `shops(owner_user_id, property_id)`, FK `ON DELETE CASCADE` cho bảng con |
 
 Chạy tất cả: `php tools/run_migration.php`
 
