@@ -148,13 +148,40 @@
     }
   };
 
-  // Màu sắc đồ uống/sản phẩm sinh động trên ly/khay
+  // Nhận diện món nước bên trong Quán ăn nhỏ (khớp simIsDrinkProductName ở lib/shop_simulation.php)
+  function isDrinkInFoodShop(name) {
+    const bt = shopInfo ? Number(shopInfo.business_type_id) : 1;
+    if (bt !== 2) return false;
+    const n = norm(name).trim();
+    if (!n) return false;
+    if (/\bnuoc\s+(mam|tuong|dung|leo|sot|cham|cot)\b/.test(n)) return false;
+    return /\b(nuoc\s+(ngot|suoi|cam|ep|chanh|mia|dua|khoang|tang\s*luc|yen|sam|giai\s*khat|dau|tao|oi|nho|soda|chanh\s*day)|coca|pepsi|sprite|fanta|sting|7up|redbull|monster|revive|aquafina|lavie|dasani|dr\s*thanh|c2|soda|yakult|milo|cacao|bia|beer|heineken|tiger|ca\s*phe|coffee|latte|americano|cappuccino|espresso|matcha|smoothie|sinh\s*to|juice|drink|milk\s*tea|chanh\s*(day|muoi|leo)|xi\s*muoi|rau\s*ma|sam\s*bo\s*luong|nha\s*dam|tra|sua)\b/.test(n);
+  }
+
+  const FOOD_DRINK_UI = {
+    isDrink: true,
+    badge: '🍜 Quán ăn nhỏ',
+    stationTitle: 'QUẦY MÓN NÓNG & NƯỚC',
+    prepTitle: 'LẤY / PHA NƯỚC',
+    toppingTitle: 'KHÔNG CÓ TOPPING ĐỒ ĂN',
+    sizeLabels: { M: 'Ly / Chai vừa', L: 'Cỡ lớn (+25%)' },
+    level1Title: 'Lượng đá',
+    level2Title: 'Hình thức',
+    level1: ['Đá vừa', 'Ít đá', 'Không đá'],
+    level2: ['Ăn tại quán', 'Mang về'],
+    toppings: [],
+    craftMode: 'drink'
+  };
+
   function drinkColor(name) {
     const n = norm(name);
     if (/matcha|luc tra/.test(n)) return '#76b85a';
     if (/tra dao|cam|thai/.test(n)) return '#e5884a';
-    if (/ca phe/.test(n)) return '#6f432b';
-    if (/hong tra|dau/.test(n)) return '#c9534e';
+    if (/ca phe|coca|pepsi|coffee/.test(n)) return '#5c3420';
+    if (/nuoc suoi|khoang|lavie|aquafina|dasani/.test(n)) return '#b8e8ff';
+    if (/sting|dau|hong tra/.test(n)) return '#d94848';
+    if (/sprite|7up|chanh|soda/.test(n)) return '#d8f3c6';
+    if (/nuoc ngot/.test(n)) return '#e05a47';
     return '#d8a46c';
   }
 
@@ -184,6 +211,13 @@
         gain.gain.setValueAtTime(0.09, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
         osc.start(now); osc.stop(now + 0.17);
+      } else if (type === 'scan') {
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(1180, now);
+        osc.frequency.setValueAtTime(1480, now + 0.055);
+        gain.gain.setValueAtTime(0.05, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        osc.start(now); osc.stop(now + 0.14);
       } else if (type === 'cash') {
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(660, now);
@@ -224,6 +258,221 @@
     level1: '',
     level2: ''
   };
+  // Trạng thái riêng cho Shop quần áo: đã cầm hàng lên check giá cho đơn hiện tại chưa
+  let checkedPriceOrderId = null;
+  let lastFashionTickReqAt = 0;
+
+  function isFashionShop() {
+    return !!(shopInfo && Number(shopInfo.business_type_id) === 4);
+  }
+
+  function fashionStageOf(order) {
+    if (!isFashionShop() || !order) return null;
+    const spec = order.order_spec || {};
+    const nowSec = Math.floor((Date.now() + serverOffsetMs) / 1000);
+    const browseEnd = Number(spec.browse_end_ts || order.arrived_ts || 0);
+    const fitEnd = Number(spec.fit_end_ts || browseEnd);
+    const likes = spec.likes_item === undefined ? true : !!spec.likes_item;
+    if (nowSec < browseEnd) return 'browsing';
+    if (nowSec < fitEnd) return 'fitting';
+    return likes ? 'checkout' : 'leaving';
+  }
+
+  function fashionStageRemaining(order, stage) {
+    const spec = order.order_spec || {};
+    const nowSec = Math.floor((Date.now() + serverOffsetMs) / 1000);
+    if (stage === 'browsing') return Math.max(0, Number(spec.browse_end_ts || 0) - nowSec);
+    if (stage === 'fitting') return Math.max(0, Number(spec.fit_end_ts || 0) - nowSec);
+    if (stage === 'leaving') return Math.max(0, Number(spec.fit_end_ts || 0) + 5 - nowSec);
+    return remainingSec(order);
+  }
+
+  function enrichFashionOrder(order) {
+    if (!isFashionShop() || !order) return order;
+    const pObj = products.find(x => Number(x.product_id) === Number(order.product_id));
+    const stage = fashionStageOf(order);
+    return {
+      ...order,
+      stage,
+      stage_remaining_sec: fashionStageRemaining(order, stage),
+      emoji: pEmoji(order.product_name, pObj && pObj.emoji)
+    };
+  }
+
+  function pickFashionItemToCheck(ord) {
+    if (!ord || ord.stage !== 'checkout') return;
+    const spec = ord.order_spec || {};
+    checkedPriceOrderId = ord.id;
+    prep.product_id = Number(ord.product_id);
+    prep.size = spec.size === 'L' ? 'L' : 'M';
+    if (!prep.level1) prep.level1 = BIZ_UI[4].level1[0];
+    if (!prep.level2) prep.level2 = BIZ_UI[4].level2[0];
+    playTone('scan');
+    renderFashionWorkstation();
+    renderQueueAndOrder();
+    const pos = $('fw-pos');
+    if (pos) {
+      pos.classList.remove('scanning');
+      void pos.offsetWidth;
+      pos.classList.add('scanning');
+    }
+  }
+
+  function renderFashionWorkstation() {
+    const stdWs = $('std-workstation');
+    const fwWs = $('fashion-workstation');
+    if (!isFashionShop()) {
+      stdWs.hidden = false;
+      fwWs.hidden = true;
+      return;
+    }
+    stdWs.hidden = true;
+    fwWs.hidden = false;
+    $('biz-badge').textContent = BIZ_UI[4].badge;
+    $('counter-tip').innerHTML = '💡 Khách <b>lựa đồ → vào phòng thử → ưng</b> sẽ mang ra quầy. Bạn <b>cầm món hàng để check giá tự động</b> rồi thu tiền!';
+
+    const rawOrd = activeOrder();
+    const ord = rawOrd ? enrichFashionOrder(rawOrd) : null;
+    const itemStage = $('fw-item-stage');
+    const pos = $('fw-pos');
+    const btnRescan = $('fw-btn-rescan');
+    const btnDismiss = $('fw-btn-dismiss');
+    const btnPay = $('fw-btn-pay');
+
+    if (!ord) {
+      itemStage.className = 'fw-item-stage';
+      itemStage.innerHTML = `<div class="fw-idle-icon">🛍️</div><div class="fw-idle-txt">Chưa có khách ở quầy.<br>Khi khách lựa &amp; thử đồ xong và ưng ý, họ sẽ mang ra đây!</div>`;
+      pos.innerHTML = `<div class="fw-pos-idle">🏷️ MÁY CHECK GIÁ ĐANG CHỜ<br>Cầm món hàng trên quầy để hệ thống tự hiện giá &amp; thông tin!</div>`;
+      btnRescan.disabled = true;
+      btnDismiss.disabled = true;
+      btnPay.disabled = true;
+      btnPay.textContent = '💳 Thu tiền & Giao đồ';
+    } else if (ord.stage === 'browsing') {
+      itemStage.className = 'fw-item-stage';
+      itemStage.innerHTML = `<div class="fw-idle-icon">👀</div><div class="fw-idle-txt"><b>${ord.customer}</b> đang lựa<br>${ord.emoji} <b>${ord.product_name}</b> trên kệ (~${ord.stage_remaining_sec}s)…</div>`;
+      pos.innerHTML = `<div class="fw-pos-idle">⏳ Khách đang lựa đồ trong shop.<br>Chờ khách vào phòng thử đồ trước khi tính tiền.</div>`;
+      btnRescan.disabled = true;
+      btnDismiss.disabled = true;
+      btnPay.disabled = true;
+      btnPay.textContent = '⏳ Khách đang lựa đồ…';
+    } else if (ord.stage === 'fitting') {
+      itemStage.className = 'fw-item-stage';
+      itemStage.innerHTML = `<div class="fw-idle-icon">🚪</div><div class="fw-idle-txt"><b>${ord.customer}</b> đang ở trong <b>phòng thử đồ</b><br>thử ${ord.emoji} <b>${ord.product_name}</b> (~${ord.stage_remaining_sec}s)…</div>`;
+      pos.innerHTML = `<div class="fw-pos-idle">🪞 Đang chờ khách thử đồ…<br>Nếu ưng khách sẽ đem ra quầy, không ưng sẽ ra về.</div>`;
+      btnRescan.disabled = true;
+      btnDismiss.disabled = true;
+      btnPay.disabled = true;
+      btnPay.textContent = '🪞 Đang thử đồ…';
+    } else if (ord.stage === 'leaving') {
+      const reason = (ord.order_spec && ord.order_spec.dislike_reason) || 'Chưa hợp lắm, cảm ơn shop nha!';
+      itemStage.className = 'fw-item-stage';
+      itemStage.innerHTML = `<div class="fw-idle-icon">👋</div><div class="fw-idle-txt"><b>${ord.customer}</b> không ưng món này và đang ra về.<br><em>"${reason}"</em></div>`;
+      pos.innerHTML = `<div class="fw-pos-idle">🕊️ Không sao cả! Khách không ưng sẽ tự ra về,<br>shop không bị trừ uy tín hay tồn kho.</div>`;
+      btnRescan.disabled = true;
+      btnDismiss.disabled = true;
+      btnPay.disabled = true;
+      btnPay.textContent = '👋 Khách đang ra về…';
+    } else {
+      const spec = ord.order_spec || {};
+      const pObj = products.find(x => Number(x.product_id) === Number(ord.product_id));
+      const pi = ord.price_info || {};
+      const stockNow = pObj ? Number(pObj.stock_quantity || 0) : Number(pi.stock || 0);
+      const size = (pi.size || spec.size || 'M') === 'L' ? 'L' : 'M';
+      const basePrice = Number(pi.base_price || (pObj && pObj.selling_price) || ord.unit_price || 0);
+      const surcharge = Number(pi.size_surcharge || (size === 'L' ? Math.round(basePrice * 0.25) : 0));
+      const unitPrice = Number(pi.unit_price || (basePrice + surcharge));
+      const tagCode = pi.tag_code || spec.tag_code || ('SP-' + ord.id);
+      const isChecked = (checkedPriceOrderId === ord.id);
+
+      itemStage.className = 'fw-item-stage ' + (isChecked ? 'held' : 'ready');
+      itemStage.innerHTML = `
+        <button type="button" class="fw-hang-btn ${isChecked ? 'held' : ''}" id="fw-pickup-btn">
+          <span class="fw-hang-em">${ord.emoji}</span>
+          <span class="fw-hang-name">${ord.product_name}</span>
+          <span class="fw-hang-sub">Size ${size} · ${ord.customer} mang ra quầy</span>
+          <span class="fw-pickup-cta">${isChecked ? '✅ Đang cầm kiểm tra giá' : '✋ Cầm món hàng để check giá'}</span>
+        </button>
+      `;
+      $('fw-pickup-btn').onclick = () => {
+        if (isChecked) {
+          checkedPriceOrderId = null;
+          playTone('tap');
+          renderFashionWorkstation();
+        } else {
+          pickFashionItemToCheck(ord);
+        }
+      };
+
+      if (!isChecked) {
+        pos.innerHTML = `<div class="fw-pos-idle">🏷️ Khách đã đặt <b>${ord.product_name}</b> lên quầy!<br>Bấm <b>"Cầm món hàng để check giá"</b> bên trái để hệ thống tự hiện giá &amp; thông tin.</div>`;
+        btnRescan.disabled = true;
+        btnDismiss.disabled = serving;
+        btnPay.disabled = true;
+        btnPay.textContent = '✋ Hãy cầm hàng check giá trước';
+      } else {
+        pos.innerHTML = `
+          <div class="fw-pos-head">
+            <span class="fw-pos-title">${ord.emoji} ${ord.product_name}</span>
+            <span class="fw-pos-tag">#${tagCode}</span>
+          </div>
+          <div class="fw-pos-grid">
+            <span>Size khách chọn</span><b>Size ${size}</b>
+            <span>Giá niêm yết</span><b>${vnd(basePrice)}</b>
+            ${surcharge > 0 ? `<span>Phụ thu size L (+25%)</span><b>+${vnd(surcharge)}</b>` : ''}
+            <span>Tồn kho hiện tại</span><b class="${stockNow <= 0 ? 'low' : ''}">${stockNow <= 0 ? 'HẾT HÀNG' : 'Còn ' + stockNow + ' sp'}</b>
+            <span>Yêu cầu khách</span><b>${spec.level1 || 'Gấp gọn'} · ${spec.level2 || 'Mặc ngay'}</b>
+          </div>
+          <div class="fw-pos-total">
+            <span>TỔNG CẦN THU</span>
+            <strong>${vnd(unitPrice)}</strong>
+          </div>
+        `;
+        btnRescan.disabled = serving;
+        btnDismiss.disabled = serving;
+        btnPay.disabled = serving || stockNow <= 0;
+        btnPay.textContent = stockNow <= 0 ? '⚠️ Hết hàng trong kho' : `💳 Thu tiền & Giao đồ (+${vnd(unitPrice)})`;
+      }
+    }
+
+    // Zone C: Cách xếp / mục đích / túi gói (tùy chọn để nhận tip)
+    const cfg = BIZ_UI[4];
+    const packBox = $('fw-pack-pills');
+    packBox.innerHTML = `
+      <div class="fw-pack-row"><span>${cfg.level1Title}:</span><div id="fw-l1"></div></div>
+      <div class="fw-pack-row"><span>${cfg.level2Title}:</span><div id="fw-l2"></div></div>
+    `;
+    cfg.level1.forEach(val => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lvl-pill' + (prep.level1 === val ? ' sel' : '');
+      b.textContent = val;
+      b.onclick = () => { prep.level1 = val; playTone('tap'); renderFashionWorkstation(); renderQueueAndOrder(); };
+      $('fw-l1').appendChild(b);
+    });
+    cfg.level2.forEach(val => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lvl-pill' + (prep.level2 === val ? ' sel' : '');
+      b.textContent = val;
+      b.onclick = () => { prep.level2 = val; playTone('tap'); renderFashionWorkstation(); renderQueueAndOrder(); };
+      $('fw-l2').appendChild(b);
+    });
+    const fwTop = $('fw-topping-bins');
+    fwTop.innerHTML = '';
+    cfg.toppings.forEach(tp => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'top-bin' + (prep.topping === tp.name ? ' sel' : '');
+      b.innerHTML = `<span class="t-em">${tp.icon}</span><span class="t-nm">${tp.name}</span>`;
+      b.onclick = () => {
+        prep.topping = (prep.topping === tp.name) ? '' : tp.name;
+        playTone('tap');
+        renderFashionWorkstation();
+        renderQueueAndOrder();
+      };
+      fwTop.appendChild(b);
+    });
+  }
 
   function toast(msg, kind) {
     const t = $('toast');
@@ -265,18 +514,31 @@
     return json.data;
   }
 
-  function currentBizConfig() {
+  function currentBizConfig(productNameOverride) {
     const bt = shopInfo ? Number(shopInfo.business_type_id) : 1;
+    if (bt === 2) {
+      let nm = productNameOverride;
+      if (nm === undefined) {
+        const p = products.find(x => Number(x.product_id) === Number(prep.product_id));
+        if (p) nm = p.product_name;
+        else {
+          const ord = activeOrder();
+          if (ord) nm = ord.product_name;
+        }
+      }
+      if (nm && isDrinkInFoodShop(nm)) return FOOD_DRINK_UI;
+    }
     return BIZ_UI[bt] || BIZ_UI[1];
   }
 
-  function resetPrep() {
-    const cfg = currentBizConfig();
+  function resetPrep(productNameOverride) {
+    const cfg = currentBizConfig(productNameOverride !== undefined ? productNameOverride : '');
     prep.product_id = null;
     prep.size = 'M';
     prep.topping = '';
     prep.level1 = cfg.level1[0] || '';
     prep.level2 = cfg.level2[0] || '';
+    checkedPriceOrderId = null;
     renderPrepArea();
   }
 
@@ -321,9 +583,10 @@
       let inner = '';
       if (hasItem) {
         inner += `<rect x="${x + 4}" y="${y + 22}" width="${w - 8}" height="${h - 28}" rx="8" fill="${fill}" opacity=".9"/>`;
-        // Đá viên
-        if (prep.level2 !== 'Không đá') {
-          const iceCount = prep.level2 === 'Ít đá' ? 3 : 5;
+        // Đá viên (với trà sữa đá nằm ở level2; với nước trong quán ăn đá nằm ở level1)
+        const iceVal = cfg.isDrink ? prep.level1 : prep.level2;
+        if (iceVal !== 'Không đá') {
+          const iceCount = iceVal === 'Ít đá' ? 2 : 5;
           for (let i = 0; i < iceCount; i++) {
             inner += `<rect x="${x + 12 + (i % 3) * 18}" y="${y + 26 + Math.floor(i / 3) * 14}" width="13" height="11" rx="3" fill="#dff5ff" opacity=".75" stroke="#8fd0ef" stroke-width="1"/>`;
           }
@@ -420,28 +683,43 @@
             return;
           }
           prep.product_id = Number(p.product_id);
+          const newCfg = currentBizConfig(p.product_name);
+          if (newCfg.isDrink) {
+            prep.topping = '';
+            if (!newCfg.level1.includes(prep.level1)) prep.level1 = newCfg.level1[0];
+          } else {
+            if (!newCfg.level1.includes(prep.level1)) prep.level1 = newCfg.level1[0];
+          }
+          if (!newCfg.level2.includes(prep.level2)) prep.level2 = newCfg.level2[0];
           playTone('pour');
           renderPrepArea();
+          renderQueueAndOrder();
         };
         grid.appendChild(b);
       });
     }
 
-    // 3) Topping tray
+    // 3) Topping tray (ẩn/khóa với món nước trong quán ăn)
     const topGrid = $('topping-bins');
     topGrid.innerHTML = '';
-    cfg.toppings.forEach(tp => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'top-bin' + (prep.topping === tp.name ? ' sel' : '');
-      b.innerHTML = `<span class="t-em">${tp.icon}</span><span class="t-nm">${tp.name}</span>`;
-      b.onclick = () => {
-        prep.topping = (prep.topping === tp.name) ? '' : tp.name;
-        playTone('tap');
-        renderPrepArea();
-      };
-      topGrid.appendChild(b);
-    });
+    if (cfg.isDrink) {
+      topGrid.classList.add('is-locked');
+      topGrid.innerHTML = `<div class="no-topping-note">🥤 <b>Món nước trong quán ăn</b><br>Không chọn độ cay &amp; không thể thêm topping đồ ăn!</div>`;
+    } else {
+      topGrid.classList.remove('is-locked');
+      cfg.toppings.forEach(tp => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'top-bin' + (prep.topping === tp.name ? ' sel' : '');
+        b.innerHTML = `<span class="t-em">${tp.icon}</span><span class="t-nm">${tp.name}</span>`;
+        b.onclick = () => {
+          prep.topping = (prep.topping === tp.name) ? '' : tp.name;
+          playTone('tap');
+          renderPrepArea();
+        };
+        topGrid.appendChild(b);
+      });
+    }
 
     // 4) Level 1 & Level 2 pills
     $('lvl1-label').textContent = cfg.level1Title;
@@ -469,6 +747,13 @@
   }
 
   function renderPrepArea() {
+    if (isFashionShop()) {
+      renderFashionWorkstation();
+      return;
+    }
+    $('std-workstation').hidden = false;
+    $('fashion-workstation').hidden = true;
+    $('counter-tip').innerHTML = '💡 Chọn đúng món, size, topping &amp; yêu cầu rồi bấm <b>Giao món</b> để nhận tiền tip!';
     renderStationControls();
     $('craft-stage').innerHTML = renderCraftSvg();
 
@@ -502,12 +787,18 @@
   function renderQueueAndOrder() {
     const qBar = $('queue-strip');
     qBar.innerHTML = '';
+    const fashionMode = isFashionShop();
+    const enrichedList = fashionMode ? waitingOrders.map(enrichFashionOrder) : waitingOrders;
 
-    waitingOrders.forEach((o, idx) => {
+    enrichedList.forEach(o => {
       const rem = remainingSec(o);
-      const pct = Math.max(0, Math.min(100, (rem / MAX_WAIT_SEC) * 100));
-      const mood = moodFor(rem);
-      const ringCol = pct > 50 ? '#6fb23f' : pct > 20 ? '#e8a020' : '#d95b4f';
+      const pct = fashionMode && o.stage !== 'checkout' ? 100 : Math.max(0, Math.min(100, (rem / MAX_WAIT_SEC) * 100));
+      const mood = fashionMode
+        ? (o.stage === 'leaving' ? 'waiting' : o.stage === 'checkout' ? moodFor(rem) : 'happy')
+        : moodFor(rem);
+      const ringCol = fashionMode && o.stage !== 'checkout'
+        ? (o.stage === 'browsing' ? '#5c85c7' : o.stage === 'fitting' ? '#e6a022' : '#c46a63')
+        : (pct > 50 ? '#6fb23f' : pct > 20 ? '#e8a020' : '#d95b4f');
       const isAct = activeOrder() && activeOrder().id === o.id;
       const seed = (o.order_spec && o.order_spec.avatar_seed) || o.id;
       const prof = window.AvatarRenderer ? window.AvatarRenderer.randomAvatarProfile(seed) : {};
@@ -515,19 +806,34 @@
         ? window.AvatarRenderer.avatarSVG(prof, '45 14 90 92', 44, 44, { mood })
         : '';
 
+      let timeLbl = fmtMMSS(rem);
+      let timeCls = 'q-time';
+      if (fashionMode) {
+        if (o.stage === 'browsing') { timeLbl = '👀 Lựa'; timeCls += ' stage-browsing'; }
+        else if (o.stage === 'fitting') { timeLbl = '🚪 Thử'; timeCls += ' stage-fitting'; }
+        else if (o.stage === 'leaving') { timeLbl = '👋 Về'; timeCls += ' stage-leaving'; }
+        else { timeLbl = '💳 ' + fmtMMSS(rem); timeCls += ' stage-checkout'; }
+      }
+
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'q-card' + (isAct ? ' active' : '');
-      item.title = `${o.customer} — còn ${fmtMMSS(rem)}`;
+      item.title = `${o.customer} — ${fashionMode && o.stage !== 'checkout' ? timeLbl : ('còn ' + fmtMMSS(rem))}`;
       item.innerHTML = `
         <div class="q-ring" style="--p:${pct}%;--rc:${ringCol}">
           <div class="q-ava">${faceSvg}</div>
         </div>
         <span class="q-badge">${pEmoji(o.product_name)}</span>
-        <span class="q-time">${fmtMMSS(rem)}</span>
+        <span class="${timeCls}">${timeLbl}</span>
       `;
       item.onclick = () => {
         selectedOrderId = o.id;
+        if (!fashionMode && !prep.product_id) {
+          const nextCfg = currentBizConfig(o.product_name);
+          if (!nextCfg.level1.includes(prep.level1)) prep.level1 = nextCfg.level1[0] || '';
+          if (!nextCfg.level2.includes(prep.level2)) prep.level2 = nextCfg.level2[0] || '';
+          if (nextCfg.isDrink) prep.topping = '';
+        }
         playTone('tap');
         renderQueueAndOrder();
         renderPrepArea();
@@ -535,7 +841,12 @@
       qBar.appendChild(item);
     });
 
-    const ord = activeOrder();
+    const rawOrd = activeOrder();
+    const ord = fashionMode && rawOrd ? enrichFashionOrder(rawOrd) : rawOrd;
+    if (scene && fashionMode && typeof scene.setFashionOrders === 'function') {
+      scene.setFashionOrders(enrichedList, ord ? ord.id : null);
+    }
+
     const card = $('order-card');
     if (!ord) {
       card.hidden = true;
@@ -546,23 +857,58 @@
     card.hidden = false;
     const rem = remainingSec(ord);
     const pct = Math.max(0, Math.min(100, (rem / MAX_WAIT_SEC) * 100));
-    const mood = moodFor(rem);
+    const mood = fashionMode && ord.stage !== 'checkout' ? 'happy' : moodFor(rem);
     if (scene) scene.showCustomer(ord, mood);
 
     const spec = ord.order_spec || {};
-    const cfg = currentBizConfig();
+    const ordCfg = currentBizConfig(ord.product_name);
     const pObj = products.find(x => Number(x.product_id) === Number(ord.product_id));
     const em = pEmoji(ord.product_name, pObj && pObj.emoji);
     const stockNow = pObj ? Number(pObj.stock_quantity || 0) : 0;
 
+    if (fashionMode) {
+      const stageMap = {
+        browsing: { cls: 'browse', head: '👀 Đang lựa đồ', text: `Khách đang xem <b>${ord.product_name}</b> trên kệ (~${ord.stage_remaining_sec}s)…` },
+        fitting:  { cls: 'fit', head: '🚪 Đang thử đồ', text: `Khách đang thử <b>${ord.product_name}</b> trong phòng thử đồ (~${ord.stage_remaining_sec}s)…` },
+        leaving:  { cls: 'leave', head: '👋 Không ưng', text: `<em>"${spec.dislike_reason || 'Chưa hợp lắm, cảm ơn shop!'}"</em> — khách ra về.` },
+        checkout: { cls: 'check', head: '💳 Chờ check giá', text: checkedPriceOrderId === ord.id ? 'Đã check giá trên máy! Thu tiền & giao đồ cho khách nha.' : 'Khách ưng món này & mang ra quầy! Hãy <b>cầm hàng check giá</b> ở bên dưới.' }
+      };
+      const stInfo = stageMap[ord.stage] || stageMap.checkout;
+      $('ord-cust-name').textContent = `${ord.customer} · ${stInfo.head}`;
+      $('ord-main-item').innerHTML = `<span class="ord-em">${em}</span> <b>${ord.product_name}</b> <small>(Size ${spec.size || 'M'})</small>`
+        + (ord.stage === 'checkout' && stockNow <= 0 ? ' <span class="out-tag">HẾT KHO</span>' : '');
+      const chips = ord.stage === 'checkout'
+        ? [
+            { label: spec.topping || 'Túi thường', ok: prep.topping === spec.topping },
+            { label: spec.level1 || '', ok: prep.level1 === spec.level1 },
+            { label: spec.level2 || '', ok: prep.level2 === spec.level2 }
+          ].filter(c => c.label)
+        : [];
+      $('ord-chips').innerHTML = `<div class="ord-stage-note ${stInfo.cls}" style="width:100%">${stInfo.text}</div>`
+        + chips.map(c => `<span class="ord-chip ${c.ok ? 'match' : ''}">${c.ok ? '✓ ' : ''}${c.label}</span>`).join('');
+      const patRow = $('patience-fill').closest('.patience-row');
+      if (patRow) patRow.hidden = (ord.stage !== 'checkout');
+      if (ord.stage === 'checkout') {
+        const bar = $('patience-fill');
+        bar.style.width = pct + '%';
+        bar.className = 'p-fill ' + (pct > 50 ? 'ok' : pct > 20 ? 'warn' : 'crit');
+        $('patience-text').textContent = fmtMMSS(rem) + ' / 05:00';
+      }
+      return;
+    }
+
+    const patRow = $('patience-fill').closest('.patience-row');
+    if (patRow) patRow.hidden = false;
+
     $('ord-cust-name').textContent = `${ord.customer} · Đơn #${ord.id}`;
     $('ord-main-item').innerHTML = `<span class="ord-em">${em}</span> <b>${ord.product_name}</b> <small>(${vnd(ord.unit_price)})</small>`
+      + (ordCfg.isDrink ? ' <span class="drink-tag">🥤 Đồ uống</span>' : '')
       + (stockNow <= 0 ? ' <span class="out-tag">HẾT KHO</span>' : '');
 
     // Các chip yêu cầu chi tiết (có dấu ✓ xanh khi người chơi chọn khớp!)
     const chips = [
-      { label: cfg.sizeLabels[spec.size] || ('Size ' + (spec.size || 'M')), ok: prep.size === spec.size },
-      { label: spec.topping || 'Không topping', ok: prep.topping === spec.topping },
+      { label: ordCfg.sizeLabels[spec.size] || ('Size ' + (spec.size || 'M')), ok: prep.size === spec.size },
+      ...(ordCfg.isDrink ? [] : [{ label: spec.topping || 'Không topping', ok: prep.topping === spec.topping }]),
       { label: spec.level1 || '', ok: prep.level1 === spec.level1 },
       { label: spec.level2 || '', ok: prep.level2 === spec.level2 }
     ].filter(c => c.label);
@@ -590,6 +936,12 @@
     waitingOrders = Array.isArray(s.waiting_orders) ? s.waiting_orders : [];
     if (waitingOrders.length && !waitingOrders.some(o => o.id === selectedOrderId)) {
       selectedOrderId = waitingOrders[0].id;
+      if (!prep.product_id) {
+        const nextCfg = currentBizConfig(waitingOrders[0].product_name);
+        if (!nextCfg.level1.includes(prep.level1)) prep.level1 = nextCfg.level1[0] || '';
+        if (!nextCfg.level2.includes(prep.level2)) prep.level2 = nextCfg.level2[0] || '';
+        if (nextCfg.isDrink) prep.topping = '';
+      }
     } else if (!waitingOrders.length) {
       selectedOrderId = null;
     }
@@ -614,6 +966,12 @@
 
     if (scene) {
       scene.setOpen(isOpen, waitingOrders.length);
+      if (typeof scene.seedDiners === 'function' && Array.isArray(s.orders) && s.orders.length) {
+        scene.seedDiners(s.orders.map(o => ({
+          ...o,
+          emoji: pEmoji(o.product_name, (products.find(x => Number(x.product_id) === Number(o.product_id)) || {}).emoji)
+        })));
+      }
       if (s.walked_by > 0) scene.walkBy(s.walked_by);
     }
 
@@ -647,10 +1005,31 @@
     pollTimer = null;
   }
 
-  // Đếm ngược thanh kiên nhẫn mượt mỗi giây ở client
+  // Đếm ngược thanh kiên nhẫn & chuyển pha lựa đồ -> thử đồ -> ra quầy/ra về mỗi giây
+  let lastFashionStageKey = '';
   setInterval(() => {
     if (!waitingOrders.length) return;
     renderQueueAndOrder();
+    if (isFashionShop()) {
+      const ord = activeOrder();
+      const stKey = ord ? `${ord.id}:${fashionStageOf(ord)}` : '';
+      const ordStage = ord ? fashionStageOf(ord) : null;
+      if (stKey !== lastFashionStageKey || (ordStage && ordStage !== 'checkout')) {
+        lastFashionStageKey = stKey;
+        renderFashionWorkstation();
+      }
+      const nowSec = Math.floor((Date.now() + serverOffsetMs) / 1000);
+      const shouldSync = waitingOrders.some(o => {
+        const sp = o.order_spec || {};
+        if (sp.likes_item === false && nowSec >= Number(sp.fit_end_ts || 0) + 5) return true;
+        return remainingSec(o) === 0;
+      });
+      if (shouldSync && Date.now() - lastFashionTickReqAt > 1800) {
+        lastFashionTickReqAt = Date.now();
+        tick();
+      }
+      return;
+    }
     if (waitingOrders.some(o => remainingSec(o) === 0)) {
       tick();
     }
@@ -660,21 +1039,49 @@
   async function submitServe(action) {
     const ord = activeOrder();
     if (!ord || serving) return;
+    const fashionMode = isFashionShop();
+    if (fashionMode && action === 'serve') {
+      const stage = fashionStageOf(ord);
+      if (stage !== 'checkout') {
+        playTone('err');
+        toast(stage === 'browsing' ? '⏳ Khách đang lựa đồ!' : stage === 'fitting' ? '🚪 Khách đang trong phòng thử đồ!' : '👋 Khách không ưng và đang ra về!');
+        return;
+      }
+      if (checkedPriceOrderId !== ord.id) {
+        playTone('err');
+        toast('✋ Hãy cầm món hàng trên quầy để check giá trước khi tính tiền!');
+        return;
+      }
+    }
     serving = true;
     renderPrepArea();
     try {
+      const prepPayload = action === 'serve'
+        ? (fashionMode ? { ...prep, product_id: Number(ord.product_id), size: (ord.order_spec && ord.order_spec.size) || 'M', checked_price: true } : prep)
+        : undefined;
       const res = await api('serve-order.php', {
         shop_id: SHOP_ID,
         order_id: ord.id,
         action,
-        prep: action === 'serve' ? prep : undefined,
+        prep: prepPayload,
         since_id: lastId
       });
       if (action === 'serve') {
         playTone('cash');
-        if (scene && res.feedback) scene.celebrateServe(res.feedback.total, res.feedback.tip);
+        const pObj = products.find(x => Number(x.product_id) === Number(ord.product_id));
+        const servedInfo = {
+          orderId: ord.id,
+          customer: ord.customer,
+          productName: ord.product_name,
+          emoji: pEmoji(ord.product_name, pObj && pObj.emoji),
+          businessTypeId: shopInfo ? Number(shopInfo.business_type_id) : 1,
+          isDrink: isDrinkInFoodShop(ord.product_name),
+          spec: { ...(ord.order_spec || {}), size: prep.size, topping: prep.topping, level1: prep.level1, level2: prep.level2 },
+          avatarSeed: (ord.order_spec && ord.order_spec.avatar_seed) || ord.id
+        };
+        if (scene && res.feedback) scene.celebrateServe(res.feedback.total, res.feedback.tip, servedInfo);
         toast(`✅ ${res.feedback.message} (+${vnd(res.feedback.total)})`, 'ok');
-        resetPrep();
+        resetPrep('');
       } else {
         playTone('tap');
         toast(`😔 ${res.feedback.message}`);
@@ -690,11 +1097,20 @@
     }
   }
 
-  // Đọc thiết kế mặt tiền từ map.php (localStorage) để đồng bộ màu sắc vào trong quán
-  function loadSavedFacade(shopId) {
+  // Đọc thiết kế từ map.php (localStorage theo user_id) để đồng bộ màu sắc & trang trí vào trong quán
+  function loadSavedFacade(shopId, userId) {
     try {
-      const designs = JSON.parse(localStorage.getItem('ss_designs') || '{}');
-      return Object.values(designs).find(d => Number(d.shopId) === Number(shopId)) || null;
+      const keys = [];
+      if (userId) keys.push('startupStreetDesigns_u' + userId);
+      keys.push('ss_designs');
+      for (const k of keys) {
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        const designs = JSON.parse(raw || '{}');
+        const hit = Object.values(designs).find(d => Number(d.shopId) === Number(shopId));
+        if (hit) return hit;
+      }
+      return null;
     } catch (e) {
       return null;
     }
@@ -740,6 +1156,13 @@
     $('btn-serve').addEventListener('click', () => submitServe('serve'));
     $('btn-dismiss').addEventListener('click', () => submitServe('dismiss'));
 
+    $('fw-btn-rescan').addEventListener('click', () => {
+      const ord = activeOrder();
+      if (ord) pickFashionItemToCheck(enrichFashionOrder(ord));
+    });
+    $('fw-btn-dismiss').addEventListener('click', () => submitServe('dismiss'));
+    $('fw-btn-pay').addEventListener('click', () => submitServe('serve'));
+
     $('btn-sound').addEventListener('click', () => {
       soundOn = !soundOn;
       $('btn-sound').textContent = soundOn ? '🔊' : '🔇';
@@ -781,13 +1204,17 @@
     $('lnkOps').href = 'startup-street-ui.html?shop_id=' + SHOP_ID;
 
     try {
-      const d = await api('get-shop-products.php?shop_id=' + SHOP_ID);
+      const [d, me] = await Promise.all([
+        api('get-shop-products.php?shop_id=' + SHOP_ID),
+        api('auth/me.php').catch(() => null)
+      ]);
       shopInfo = d.shop;
       products = d.products || [];
       $('shopName').textContent = d.shop.name;
 
-      const facade = loadSavedFacade(SHOP_ID);
+      const facade = loadSavedFacade(SHOP_ID, me && me.user_id);
       scene = ShopScene.mount($('stage'), {
+        shopId: SHOP_ID,
         businessTypeId: Number(d.shop.business_type_id),
         facade
       });

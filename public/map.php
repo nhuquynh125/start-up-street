@@ -34,6 +34,7 @@ if ($currentUserId === null) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Startup Street — Bản đồ phố</title>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/shop-customizer.css">
 <style>
 :root{--free:#5eb85c;--owned:#eb7c2f;--mine:#f59238;--sel:#2b6cb0;
  --wood-d:#4a2a16;--wood:#8a5a3b;--wood-l:#b9835a;--paper:#f7e8c8;--paper-d:#e6cb98;--cream:#fff6dd;--sky:#bfe3f5;--leaf:#4f8f3a;
@@ -137,38 +138,8 @@ select,input[type=text]{width:100%;font-weight:600;font-size:15px;padding:7px 10
 .deco{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);font-size:22px;letter-spacing:150px;white-space:nowrap}
 .scene.lights .sign{box-shadow:0 0 18px #ffe69a}
 
-/* modal tùy chỉnh */
-#customizer{display:none;position:fixed;inset:0;z-index:10;background:#2a160a88;padding:34px 12px 12px;overflow:auto}
-.card{position:relative;width:min(900px,100%);margin:20px auto;background:var(--paper);border:6px solid var(--wood);border-radius:22px;padding:34px 16px 16px;box-shadow:0 8px 0 var(--wood-d);animation:pop .2s ease-out}
-.banner{position:absolute;left:50%;top:-24px;transform:translateX(-50%);max-width:88%;background:var(--cream);border:5px solid var(--wood);border-radius:16px;padding:0 26px;font-weight:800;font-size:clamp(17px,3vw,28px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 0 var(--wood-d);margin:0}
-.cols{display:grid;grid-template-columns:1.05fr 1fr;gap:14px}
-.right{background:var(--cream);border:4px solid var(--wood-l);border-radius:14px;padding:10px}
-.tabs{display:flex;gap:6px;margin-bottom:10px}
-.tab{flex:1;border:3px solid var(--wood);border-radius:12px 12px 0 0;background:var(--paper-d);font-weight:800;font-size:15px;padding:3px;color:var(--ink)}
-.tab.active{background:var(--paper);border-bottom-color:var(--paper)}
-.pane label{display:block;font-weight:700;font-size:15px;margin-top:8px}
-.pane h4{margin:10px 0 4px;font-size:16px}
-input[type=range]{width:100%;accent-color:var(--wood)}
-.opts{display:flex;gap:6px;flex-wrap:wrap}
-.opt{min-width:44px;height:44px;border:3px solid var(--wood-l);border-radius:10px;background:var(--paper);font-size:20px;padding:0 8px;font-weight:700;color:var(--ink)}
-.opt[aria-pressed=true]{background:#ffe08a;border-color:#e19a1f}
-.sw{width:34px;height:34px;min-width:0;border-radius:8px;padding:0}
-.sw[aria-pressed=true]{box-shadow:0 0 0 3px #ffe08a}
-.goods{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.goods .opt{height:52px;font-size:26px}
-.room{position:relative;height:300px;border:4px solid var(--wood);border-radius:12px;overflow:hidden;background:#f1dcb4}
-.room .wall{position:absolute;inset:0 0 38% 0;background:repeating-linear-gradient(90deg,#f5e3bd 0 36px,#efd9ae 36px 38px)}
-.room .floor{position:absolute;inset:62% 0 0 0;background:repeating-linear-gradient(90deg,#0000 0 52px,#0002 52px 54px),var(--floor)}
-.room .win2{position:absolute;left:14px;top:14px;width:70px;height:84px;background:var(--sky);border:5px solid var(--wood);border-radius:4px}
-.room .lamp{position:absolute;right:46%;top:0;width:3px;height:48px;background:var(--wood-d)}
-.room .lamp::after{content:"";position:absolute;left:-14px;top:44px;width:30px;height:20px;border-radius:14px 14px 4px 4px;background:#ffd36b;box-shadow:0 0 24px #ffd36b}
-.room .shelf{position:absolute;bottom:26%;width:96px;height:128px;background:var(--wood-l);border:4px solid var(--wood-d);border-radius:6px;display:grid;grid-template-rows:repeat(3,1fr);font-size:16px;text-align:center;left:calc(40% + var(--shelf) * .5%)}
-.room .shelf span{border-bottom:3px solid var(--wood-d);display:grid;place-items:center}
-.room .counter{position:absolute;left:10%;bottom:12%;width:44%;height:calc(34px + var(--ch) * .7px);background:#f6efe2;border:4px solid #b9a98c;border-radius:6px;transition:height .15s;display:flex;justify-content:center;font-size:22px}
-.room .plant{position:absolute;left:4%;bottom:14%;font-size:30px}
-.foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px}
-#customizer-message{font-weight:700;color:var(--ok-d);min-height:22px}
-@media(max-width:760px){.cols{grid-template-columns:1fr}.keys{display:none}#panel{right:8px;left:8px;width:auto;max-width:none}.zoom-ctrl{left:10px;bottom:12px;padding:4px 6px}.map-legend{left:10px;bottom:64px;gap:7px;font-size:11px;padding:4px 8px}#hint{bottom:98px}}
+/* modal tùy chỉnh được định nghĩa trong css/shop-customizer.css */
+@media(max-width:760px){.keys{display:none}#panel{right:8px;left:8px;width:auto;max-width:none}.zoom-ctrl{left:10px;bottom:12px;padding:4px 6px}.map-legend{left:10px;bottom:64px;gap:7px;font-size:11px;padding:4px 8px}#hint{bottom:98px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -199,7 +170,7 @@ input[type=range]{width:100%;accent-color:var(--wood)}
 <aside id="panel" aria-label="Góc nhìn mặt tiền">
 <button class="x" id="close" type="button" aria-label="Đóng">×</button>
 <span class="tag">Góc nhìn mặt tiền</span>
-<div class="scene" id="sceneP"></div>
+<div class="scene svg-scene" id="sceneP"></div>
 <div class="title"><h2 id="pTitle"></h2><span id="statusPill" class="badge">Còn trống</span></div>
 <p class="sub">Tọa lạc tại trung tâm Phố Startup</p>
 <dl>
@@ -219,51 +190,160 @@ input[type=range]{width:100%;accent-color:var(--wood)}
 </aside>
 
 <section id="customizer" role="dialog" aria-modal="true" aria-labelledby="customizer-title">
-<div class="card">
+<div class="cz-card">
 <h2 class="banner" id="customizer-title">Tùy chỉnh cửa hàng</h2>
+<span class="cz-wallet-pill" title="Số dư hiện tại"><i class="cz-wallet-dot"></i><span id="cz-wallet-val">…</span></span>
 <button class="x" id="customizer-close" type="button" aria-label="Đóng">×</button>
-<div class="cols">
- <div>
-  <div class="scene" id="sceneC"></div>
-  <div class="room" id="room" hidden>
-   <div class="wall"></div><div class="floor"></div><div class="win2"></div><div class="lamp"></div>
-   <div class="shelf" id="shelf"><span></span><span></span><span></span></div>
-   <div class="counter" id="counter">🧾</div><div class="plant" id="plantEl" hidden>🪴</div>
+
+<div class="cz-layout">
+ <!-- Cột trái: Khay lưới hàng hóa trưng bày -->
+ <div class="cz-catalog">
+  <div class="cz-catalog-head"><span>Kho trưng bày</span><small id="cz-placed-count">0/9 món</small></div>
+  <div class="cz-goods-grid" id="goods-grid" aria-label="Chọn hàng đặt lên kệ"></div>
+ </div>
+
+ <!-- Cột giữa: Tab + Khung xem trước sống động + Thanh quản lý 3 tầng kệ -->
+ <div class="cz-center">
+  <div class="cz-tabs" role="tablist">
+   <button class="cz-tab active" type="button" role="tab" data-tab="front">Mặt tiền</button>
+   <button class="cz-tab" type="button" role="tab" data-tab="inside">Nội thất</button>
+   <button class="cz-tab" type="button" role="tab" data-tab="goods">Hàng hóa</button>
+   <button class="cz-tab" type="button" role="tab" data-tab="decor">Trang trí</button>
+  </div>
+  <div class="cz-stage">
+   <div class="cz-stage-toggle" role="group" aria-label="Chuyển góc nhìn">
+    <button type="button" class="cz-stage-btn active" id="view-front-btn">🏪 Mặt tiền</button>
+    <button type="button" class="cz-stage-btn" id="view-inside-btn">🪑 Nội thất</button>
+   </div>
+   <div id="sceneC" style="width:100%;height:100%"></div>
+   <div id="room" style="width:100%;height:100%" hidden></div>
+  </div>
+  <div class="cz-shelf-bar" id="cz-shelf-bar">
+   <div class="cz-shelf-bar-head">
+    <span>Kệ trưng bày (chạm món để gỡ)</span>
+    <button class="cz-shelf-clear" id="clear-shelf" type="button">Dọn kệ</button>
+   </div>
+   <div class="cz-shelf-rows" id="cz-shelf-rows"></div>
   </div>
  </div>
- <div class="right">
-  <div class="tabs" role="tablist">
-   <button class="tab active" type="button" data-tab="front">Mặt tiền</button>
-   <button class="tab" type="button" data-tab="inside">Nội thất</button>
-   <button class="tab" type="button" data-tab="goods">Hàng hóa</button>
-   <button class="tab" type="button" data-tab="decor">Trang trí</button>
-  </div>
+
+ <!-- Cột phải: Bảng điều khiển tùy chỉnh -->
+ <div class="cz-controls">
+  <!-- Tab Mặt tiền -->
   <div class="pane" data-pane="front">
-   <label for="shop-name-custom">Tên trên biển hiệu</label>
-   <input type="text" id="shop-name-custom" maxlength="32" placeholder="Ví dụ: Moon Tea">
-   <h4>Màu mặt tiền</h4><div class="opts" id="facade-swatches"></div>
-   <label for="awning-color">Màu mái hiên</label><select id="awning-color"></select>
+   <div class="cz-group">
+    <h4>Tên trên biển hiệu <small id="name-len">0/32</small></h4>
+    <input type="text" class="cz-text-input" id="shop-name-custom" maxlength="32" placeholder="Ví dụ: Tiệm bánh Mây">
+   </div>
+   <div class="cz-group">
+    <h4>Kiểu mái hiên</h4>
+    <div class="cz-thumb-grid cols-3" id="awning-style-grid"></div>
+   </div>
+   <div class="cz-group">
+    <h4>Màu mặt tiền</h4>
+    <div class="cz-swatches" id="facade-swatches"></div>
+   </div>
+   <div class="cz-group">
+    <h4>Màu mái hiên</h4>
+    <div class="cz-swatches" id="awning-swatches"></div>
+   </div>
   </div>
+
+  <!-- Tab Nội thất -->
   <div class="pane" data-pane="inside" hidden>
-   <label for="ch">Chiều cao quầy</label><input id="ch" type="range" min="0" max="100">
-   <label for="sh">Vị trí kệ</label><input id="sh" type="range" min="0" max="100">
-   <h4>Màu sắc sàn</h4><div class="opts" id="floor-swatches"></div>
+   <div class="cz-group">
+    <h4>Bố cục quầy & kệ</h4>
+    <div class="cz-slider-row">
+     <div class="cz-slider-label"><label for="ch">Chiều cao quầy</label><strong id="ch-val">50%</strong></div>
+     <input id="ch" class="cz-range" type="range" min="0" max="100">
+    </div>
+    <div class="cz-slider-row">
+     <div class="cz-slider-label"><label for="sh">Vị trí kệ</label><strong id="sh-val">45%</strong></div>
+     <input id="sh" class="cz-range" type="range" min="0" max="100">
+    </div>
+   </div>
+   <div class="cz-group">
+    <h4>Mẫu quầy</h4>
+    <div class="cz-thumb-grid" id="counter-style-grid"></div>
+   </div>
+   <div class="cz-group">
+    <h4>Loại kệ</h4>
+    <div class="cz-thumb-grid cols-3" id="shelf-style-grid"></div>
+   </div>
+   <div class="cz-group">
+    <h4>Màu sắc sàn</h4>
+    <div class="cz-swatches" id="floor-swatches"></div>
+   </div>
+   <div class="cz-group">
+    <h4>Màu tường trong</h4>
+    <div class="cz-swatches" id="wall-swatches"></div>
+   </div>
   </div>
+
+  <!-- Tab Hàng hóa -->
   <div class="pane" data-pane="goods" hidden>
-   <h4>Chọn món đặt lên kệ</h4><div class="goods" id="goods-grid"></div>
-   <p class="note">Mỗi tầng kệ chứa tối đa 3 món.</p><button class="btn" id="clear-shelf" type="button">Dọn kệ</button>
+   <div class="cz-group">
+    <h4>Chọn tầng muốn bày</h4>
+    <div class="cz-pill-grid" id="tier-target-grid">
+     <button type="button" class="cz-pill-btn" data-tier="auto" aria-pressed="true">Tự động</button>
+     <button type="button" class="cz-pill-btn" data-tier="0" aria-pressed="false">Tầng trên</button>
+     <button type="button" class="cz-pill-btn" data-tier="1" aria-pressed="false">Tầng giữa</button>
+     <button type="button" class="cz-pill-btn" data-tier="2" aria-pressed="false">Tầng dưới</button>
+    </div>
+   </div>
+   <div class="cz-group">
+    <h4>Mẹo bày trí</h4>
+    <p style="margin:0;font-size:12px;line-height:1.45;color:#5c3a21;font-weight:600">
+     Bấm vào món ở <strong>Kho trưng bày</strong> bên trái để đặt lên kệ (tối đa 3 món/tầng). Hàng sẽ hiện đồng bộ ở cả tủ kính <strong>Mặt tiền</strong> lẫn <strong>Nội thất</strong>!
+    </p>
+   </div>
+   <div class="cz-group">
+    <h4>Thao tác nhanh</h4>
+    <div class="cz-pill-grid">
+     <button type="button" class="cz-pill-btn" id="auto-fill-shelf">✨ Gợi ý đẹp</button>
+     <button type="button" class="cz-pill-btn" id="clear-shelf-2">🗑️ Dọn sạch</button>
+    </div>
+   </div>
   </div>
+
+  <!-- Tab Trang trí -->
   <div class="pane" data-pane="decor" hidden>
-   <h4>Trang trí mặt tiền</h4><div class="opts" id="decor-opts"></div>
-   <h4>Trong tiệm</h4><div class="opts"><button class="opt" id="plant-toggle" type="button" aria-pressed="false" aria-label="Chậu cây">🪴</button></div>
+   <div class="cz-group">
+    <h4>Đạo cụ vỉa hè</h4>
+    <div class="cz-pill-grid" id="decor-opts"></div>
+   </div>
+   <div class="cz-group">
+    <h4>Đèn trang trí</h4>
+    <div class="cz-pill-grid" id="light-opts"></div>
+   </div>
+   <div class="cz-group">
+    <h4>Biển treo cửa</h4>
+    <div class="cz-pill-grid cols-3" id="badge-opts"></div>
+   </div>
+   <div class="cz-group">
+    <h4>Chậu cây trong tiệm</h4>
+    <div class="cz-pill-grid">
+     <button class="cz-pill-btn" id="plant-on-btn" type="button" aria-pressed="true">🪴 Có cây</button>
+     <button class="cz-pill-btn" id="plant-off-btn" type="button" aria-pressed="false">Không đặt</button>
+    </div>
+   </div>
   </div>
  </div>
 </div>
-<div class="foot"><div id="customizer-message" role="status"></div><div style="display:flex;gap:12px"><button class="btn ok" id="save-design" type="button">Lưu thiết kế</button><button class="btn no" id="cancel-design" type="button">Đóng</button></div></div>
+
+<div class="cz-foot">
+ <div id="customizer-message" role="status"></div>
+ <div class="cz-actions">
+  <button class="cz-btn cz-btn-reset" id="reset-design" type="button">Đặt lại</button>
+  <button class="cz-btn cz-btn-confirm" id="save-design" type="button">Xác nhận</button>
+  <button class="cz-btn cz-btn-cancel" id="cancel-design" type="button">Hủy</button>
+ </div>
+</div>
 </div>
 </section>
 
 <script src="js/avatar.js"></script>
+<script src="js/shop-art.js"></script>
 <script>
 const W=3840,H=2160,R=12,SPEED=260,OX=700,OY=460;
 const rows=[{y:170+OY,h:170,face:'down',letter:'A'},{y:460+OY,h:150,face:'up',letter:'B'},{y:630+OY,h:150,face:'down',letter:'C'},{y:900+OY,h:170,face:'up',letter:'D'}];
@@ -769,18 +849,31 @@ function refreshSign(i,ds){
 lots.forEach((l,i)=>refreshSign(i,d0));
 
 /* ---- vẽ mặt tiền (dùng cho panel và modal) ---- */
+function defaultDecorFor(btId,btName){
+ const k=ShopArt.resolveStyleKey(btId,btName);
+ return ({1:'tea_table',2:'tea_table',3:'flower_cart',4:'mirror_rack',5:'flower_cart',6:'produce_crates'})[k]||'plants';
+}
+function defaultAwningStyleFor(btId,btName){
+ const k=ShopArt.resolveStyleKey(btId,btName);
+ return ({1:'fluted',2:'striped',3:'parapet',4:'parapet',5:'striped',6:'striped'})[k]||'parapet';
+}
 function renderShop(el,o){
- el.classList.toggle('lights',o.decor==='lights');
- el.innerHTML=`<i class="cloud" style="left:20px"></i><i class="cloud" style="left:210px;top:30px;transform:scale(.8)"></i><i class="tree l"></i><i class="tree r"></i>
- <div class="shop${o.empty?' empty':''}" style="--body:${o.body};--a1:${o.a1};--a2:${o.a2}"><div class="sign"></div><div class="awn"></div><div class="dr"></div><div class="wn">${o.empty?'':o.goods.map(g=>`<span>${g}</span>`).join('')}</div></div>
- <span class="deco">${o.empty?'':(DECOR[o.decor]||DECOR.none)[1]}</span>`;
- el.querySelector('.sign').textContent=o.sign;
+ el.innerHTML=ShopArt.renderStorefrontSVG(o);
 }
 function updateFacadePreview(){
  const t=selectedBusinessType;
- if(!t){renderShop($('sceneP'),{empty:true,sign:'Cửa hàng của bạn',body:'#c9b99a',a1:'#d8cdb5',a2:'#f3e9d2',goods:[]});return}
+ if(!t){renderShop($('sceneP'),{empty:true,sign:'Cửa hàng của bạn'});return}
  const s=styleOf(t.id,t.name);
- renderShop($('sceneP'),{sign:t.name.toLocaleUpperCase('vi-VN').slice(0,24),body:s.body,a1:s.a1,a2:s.a2,goods:s.goods,decor:'plants'});
+ renderShop($('sceneP'),{
+  sign:t.name.toLocaleUpperCase('vi-VN').slice(0,26),
+  facadeColor:s.body,
+  awningColor:s.a1,
+  awningStyle:defaultAwningStyleFor(t.id,t.name),
+  decor:defaultDecorFor(t.id,t.name),
+  lights:'lantern',
+  businessTypeId:t.id,
+  businessTypeName:t.name
+ });
 }
 
 function fillTypeSelect(keep){
@@ -843,65 +936,234 @@ $('buy').addEventListener('click',async()=>{
  /* tiền thuê đã được server trừ trong rent-property.php */
  l.status='mine';els[idx].setAttribute('class','lot mine'+(idx===near?' near':''));updateMoney();
  const s=styleOf(selectedBusinessType.id,selectedBusinessType.name),designs=loadDesigns();
- designs[l.code]={lotCode:l.code,propertyPrice:l.price,businessTypeId:selectedBusinessType.id,businessTypeName:selectedBusinessType.name,shopName:selectedBusinessType.name,facadeColor:s.body,awningColor:'#f4c95d',decor:'plants',rented:true,shopId:shop.shop_id};
+ designs[l.code]=Object.assign({lotCode:l.code,propertyPrice:l.price,businessTypeId:selectedBusinessType.id,businessTypeName:selectedBusinessType.name,rented:true,shopId:shop.shop_id},buildDefaultDesign({businessTypeId:selectedBusinessType.id,businessTypeName:selectedBusinessType.name}));
  saveDesigns(designs);refreshSign(idx,designs);
  const code=l.code;closePanel();
  openCustomizer(code,'Đã thuê mặt bằng '+code+'. Bắt đầu tùy chỉnh cửa hàng!');
 });
 
-/* ---- modal tùy chỉnh ---- */
-let cd=null,curCode=null;
+/* ---- modal tùy chỉnh cửa hàng (giao diện 3 cột cozy) ---- */
+let cd=null,curCode=null,previewMode='front',tierTarget='auto';
+
+function buildDefaultDesign(saved){
+ const btId=saved.businessTypeId,btName=saved.businessTypeName;
+ const s=styleOf(btId,btName);
+ const pool=ShopArt.getItemKeys(btId,btName);
+ return {
+  shopName:saved.businessTypeName||'Cửa hàng của bạn',
+  facadeColor:s.body,
+  awningColor:s.a1,
+  awningStyle:defaultAwningStyleFor(btId,btName),
+  wallColor:ShopArt.WALL_SWATCHES[0].c,
+  floorColor:ShopArt.FLOOR_SWATCHES[0].c,
+  counterStyle:ShopArt.resolveStyleKey(btId,btName)===3?'bakery':'marble',
+  shelfStyle:'open',
+  counterHeight:50,
+  shelfPos:45,
+  decor:defaultDecorFor(btId,btName),
+  lights:'lantern',
+  signBadge:'open',
+  plant:true,
+  shelfGoods:[pool.slice(0,3),pool.slice(3,6),pool.slice(6,8)]
+ };
+}
+
+function setPreviewMode(mode){
+ previewMode=mode==='inside'?'inside':'front';
+ $('sceneC').hidden=previewMode!=='front';
+ $('room').hidden=previewMode!=='inside';
+ $('view-front-btn').classList.toggle('active',previewMode==='front');
+ $('view-inside-btn').classList.toggle('active',previewMode==='inside');
+}
+
 function setTab(t){
- document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));
- document.querySelectorAll('.pane').forEach(p=>p.hidden=p.dataset.pane!==t);
- $('sceneC').hidden=t!=='front'&&t!=='decor';
- $('room').hidden=!$('sceneC').hidden;
+ document.querySelectorAll('.cz-tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));
+ document.querySelectorAll('#customizer .pane').forEach(p=>p.hidden=p.dataset.pane!==t);
+ setPreviewMode(t==='inside'||t==='goods'?'inside':'front');
 }
+
+function renderShelfBar(){
+ const styleKey=ShopArt.resolveStyleKey(cd.businessTypeId,cd.businessTypeName);
+ const names=['Tầng trên','Tầng giữa','Tầng dưới'];
+ let total=0;
+ $('cz-shelf-rows').innerHTML=names.map((nm,ri)=>{
+  const row=cd.shelfGoods[ri]||[];
+  total+=row.length;
+  const chips=row.map((it,ci)=>
+   `<button type="button" class="cz-slot-chip" data-r="${ri}" data-c="${ci}" title="Bấm để gỡ">${ShopArt.renderItemSVG(it,22,styleKey)}</button>`
+  ).join('');
+  return `<div class="cz-shelf-tier">
+   <span class="cz-shelf-tier-label">${nm} (${row.length}/3)</span>
+   <div class="cz-shelf-slots">${chips||'<span class="cz-slot-empty">Trống</span>'}</div>
+  </div>`;
+ }).join('');
+ $('cz-placed-count').textContent=total+'/9 món';
+ document.querySelectorAll('.cz-slot-chip').forEach(btn=>btn.onclick=()=>{
+  const r=Number(btn.dataset.r),c=Number(btn.dataset.c);
+  if(cd.shelfGoods[r]){cd.shelfGoods[r].splice(c,1);drawC()}
+ });
+}
+
+function renderCatalogGrid(){
+ const styleKey=ShopArt.resolveStyleKey(cd.businessTypeId,cd.businessTypeName);
+ const pool=ShopArt.getItemKeys(cd.businessTypeId,cd.businessTypeName);
+ const counts={};
+ (cd.shelfGoods||[]).forEach(r=>(r||[]).forEach(k=>{counts[k]=(counts[k]||0)+1}));
+ $('goods-grid').innerHTML=pool.map(k=>{
+  const item=ShopArt.ITEMS[k];
+  const cnt=counts[k]||0;
+  return `<button type="button" class="cz-item-tile${cnt?' is-placed':''}" data-item="${k}" title="Thêm ${item.label} lên kệ">
+   ${cnt?`<i class="cz-count">${cnt}</i>`:''}
+   ${ShopArt.renderItemSVG(k,46,styleKey)}
+   <span>${item.label}</span>
+  </button>`;
+ }).join('');
+ document.querySelectorAll('#goods-grid .cz-item-tile').forEach(btn=>btn.onclick=()=>{
+  const key=btn.dataset.item;
+  let r=-1;
+  if(tierTarget==='auto'){
+   r=cd.shelfGoods.findIndex(a=>a.length<3);
+  }else{
+   const t=Number(tierTarget);
+   if(cd.shelfGoods[t]&&cd.shelfGoods[t].length<3)r=t;
+  }
+  if(r<0){
+   $('customizer-message').textContent='⚠️ Tầng kệ đã đầy (tối đa 3 món/tầng). Chạm món ở kệ để gỡ bớt.';
+   return;
+  }
+  cd.shelfGoods[r].push(key);
+  $('customizer-message').textContent='';
+  drawC();
+ });
+}
+
 function drawC(){
- const s=styleOf(cd.businessTypeId,cd.businessTypeName);
- renderShop($('sceneC'),{sign:(cd.shopName||'Cửa hàng của bạn').toLocaleUpperCase('vi-VN'),body:cd.facadeColor,a1:cd.awningColor,a2:'#fff6dd',goods:s.goods,decor:cd.decor});
- const r=$('room').style;r.setProperty('--ch',cd.counterHeight);r.setProperty('--shelf',cd.shelfPos);r.setProperty('--floor',cd.floorColor);
- document.querySelectorAll('#shelf span').forEach((e,i)=>e.textContent=cd.shelfGoods[i].join(''));
- $('plantEl').hidden=!cd.plant;$('plant-toggle').setAttribute('aria-pressed',!!cd.plant);
- document.querySelectorAll('#facade-swatches .sw').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cd.facadeColor));
- document.querySelectorAll('#floor-swatches .sw').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cd.floorColor));
- document.querySelectorAll('#decor-opts .opt').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===cd.decor));
+ if(!cd)return;
+ renderShop($('sceneC'),{
+  sign:(cd.shopName||'Cửa hàng của bạn').toLocaleUpperCase('vi-VN'),
+  facadeColor:cd.facadeColor,
+  awningColor:cd.awningColor,
+  awningStyle:cd.awningStyle,
+  decor:cd.decor,
+  lights:cd.lights,
+  signBadge:cd.signBadge,
+  shelfGoods:cd.shelfGoods,
+  businessTypeId:cd.businessTypeId,
+  businessTypeName:cd.businessTypeName
+ });
+ $('room').innerHTML=ShopArt.renderInteriorSVG({
+  wallColor:cd.wallColor,
+  floorColor:cd.floorColor,
+  counterStyle:cd.counterStyle,
+  counterHeight:cd.counterHeight,
+  shelfStyle:cd.shelfStyle,
+  shelfPos:cd.shelfPos,
+  shelfGoods:cd.shelfGoods,
+  plant:cd.plant,
+  lights:cd.lights,
+  businessTypeId:cd.businessTypeId,
+  businessTypeName:cd.businessTypeName
+ });
+
+ $('name-len').textContent=(cd.shopName||'').length+'/32';
+ $('ch-val').textContent=cd.counterHeight+'%';
+ $('sh-val').textContent=cd.shelfPos+'%';
+ $('cz-wallet-val').textContent=balance===null?'…':fmt(balance);
+
+ document.querySelectorAll('#facade-swatches .cz-swatch').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cd.facadeColor));
+ document.querySelectorAll('#awning-swatches .cz-swatch').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cd.awningColor));
+ document.querySelectorAll('#floor-swatches .cz-swatch').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cd.floorColor));
+ document.querySelectorAll('#wall-swatches .cz-swatch').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cd.wallColor));
+ document.querySelectorAll('#awning-style-grid .cz-thumb-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===cd.awningStyle));
+ document.querySelectorAll('#counter-style-grid .cz-thumb-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===cd.counterStyle));
+ document.querySelectorAll('#shelf-style-grid .cz-thumb-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===cd.shelfStyle));
+ document.querySelectorAll('#decor-opts .cz-pill-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===cd.decor));
+ document.querySelectorAll('#light-opts .cz-pill-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===cd.lights));
+ document.querySelectorAll('#badge-opts .cz-pill-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===cd.signBadge));
+ document.querySelectorAll('#tier-target-grid .cz-pill-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tier===tierTarget));
+ $('plant-on-btn').setAttribute('aria-pressed',!!cd.plant);
+ $('plant-off-btn').setAttribute('aria-pressed',!cd.plant);
+
+ renderShelfBar();
+ renderCatalogGrid();
 }
+
 function openCustomizer(code,msg){
  const saved=loadDesigns()[code];if(!saved)return;
  curCode=code;
- cd=Object.assign({counterHeight:50,shelfPos:50,floorColor:FLOORS[0],plant:false,shelfGoods:[[],[],[]]},saved);
- const s=styleOf(cd.businessTypeId,cd.businessTypeName);
- $('customizer-title').textContent='Tùy chỉnh '+(cd.shopName||'cửa hàng')+' · '+code;
+ const defaults=buildDefaultDesign(saved);
+ const merged=Object.assign({},defaults,saved);
+ if(!Array.isArray(merged.shelfGoods)||merged.shelfGoods.length!==3){
+  merged.shelfGoods=defaults.shelfGoods;
+ }else{
+  merged.shelfGoods=merged.shelfGoods.map(r=>Array.isArray(r)?r.slice(0,3):[]);
+ }
+ // Tương thích dữ liệu cũ: lights từng là decor='lights'
+ if(saved.decor==='lights'&&!saved.lights){merged.lights='fairy';merged.decor=defaults.decor}
+ cd=merged;
+ $('customizer-title').textContent='Tùy chỉnh '+(cd.shopName||'cửa hàng');
  $('shop-name-custom').value=cd.shopName||'';
- $('awning-color').value=cd.awningColor;$('ch').value=cd.counterHeight;$('sh').value=cd.shelfPos;
- $('goods-grid').innerHTML=s.goods.map(g=>`<button type="button" class="opt" aria-label="Đặt ${g} lên kệ">${g}</button>`).join('');
- document.querySelectorAll('#goods-grid .opt').forEach(b=>b.onclick=()=>{
-  const r=cd.shelfGoods.findIndex(a=>a.length<3);if(r>=0){cd.shelfGoods[r].push(b.textContent);drawC()}});
+ $('ch').value=cd.counterHeight;$('sh').value=cd.shelfPos;
  $('customizer-message').textContent=msg||'';
  $('customizer').style.display='block';
  setTab('front');drawC();
 }
-$('facade-swatches').innerHTML=FACADES.map(c=>`<button type="button" class="opt sw" data-c="${c}" style="background:${c}" aria-label="Màu mặt tiền ${c}"></button>`).join('');
-$('floor-swatches').innerHTML=FLOORS.map(c=>`<button type="button" class="opt sw" data-c="${c}" style="background:${c}" aria-label="Màu sàn ${c}"></button>`).join('');
-$('awning-color').innerHTML=AWNINGS.map(a=>`<option value="${a[0]}">${a[1]}</option>`).join('');
-$('decor-opts').innerHTML=Object.entries(DECOR).map(([k,v])=>`<button type="button" class="opt" data-k="${k}" aria-pressed="false">${v[1]||'∅'} ${v[0]}</button>`).join('');
-document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
-document.querySelectorAll('#facade-swatches .sw').forEach(b=>b.addEventListener('click',()=>{cd.facadeColor=b.dataset.c;drawC()}));
-document.querySelectorAll('#floor-swatches .sw').forEach(b=>b.addEventListener('click',()=>{cd.floorColor=b.dataset.c;drawC()}));
-document.querySelectorAll('#decor-opts .opt').forEach(b=>b.addEventListener('click',()=>{cd.decor=b.dataset.k;drawC()}));
+
+/* Khởi tạo các bộ chọn giao diện */
+$('facade-swatches').innerHTML=ShopArt.FACADE_SWATCHES.map(x=>`<button type="button" class="cz-swatch" data-c="${x.c}" style="background:${x.c}" title="${x.n}" aria-label="${x.n}"></button>`).join('');
+$('awning-swatches').innerHTML=ShopArt.AWNING_SWATCHES.map(x=>`<button type="button" class="cz-swatch" data-c="${x.c}" style="background:${x.c}" title="${x.n}" aria-label="${x.n}"></button>`).join('');
+$('floor-swatches').innerHTML=ShopArt.FLOOR_SWATCHES.map(x=>`<button type="button" class="cz-swatch" data-c="${x.c}" style="background:${x.c}" title="${x.n}" aria-label="${x.n}"></button>`).join('');
+$('wall-swatches').innerHTML=ShopArt.WALL_SWATCHES.map(x=>`<button type="button" class="cz-swatch" data-c="${x.c}" style="background:${x.c}" title="${x.n}" aria-label="${x.n}"></button>`).join('');
+$('awning-style-grid').innerHTML=ShopArt.AWNING_STYLES.map(x=>`<button type="button" class="cz-thumb-btn" data-k="${x.id}" aria-pressed="false">${ShopArt.awningThumbSVG(x.id)}<span>${x.name}</span></button>`).join('');
+$('counter-style-grid').innerHTML=ShopArt.COUNTER_STYLES.map(x=>`<button type="button" class="cz-thumb-btn" data-k="${x.id}" aria-pressed="false">${ShopArt.counterThumbSVG(x.id)}<span>${x.name}</span></button>`).join('');
+$('shelf-style-grid').innerHTML=ShopArt.SHELF_STYLES.map(x=>`<button type="button" class="cz-thumb-btn" data-k="${x.id}" aria-pressed="false">${ShopArt.shelfThumbSVG(x.id)}<span>${x.name}</span></button>`).join('');
+$('decor-opts').innerHTML=ShopArt.SIDEWALK_PROPS.map(x=>`<button type="button" class="cz-pill-btn" data-k="${x.id}" aria-pressed="false">${x.name}</button>`).join('');
+$('light-opts').innerHTML=ShopArt.LIGHT_MODES.map(x=>`<button type="button" class="cz-pill-btn" data-k="${x.id}" aria-pressed="false">${x.name}</button>`).join('');
+$('badge-opts').innerHTML=ShopArt.SIGN_BADGES.map(x=>`<button type="button" class="cz-pill-btn" data-k="${x.id}" aria-pressed="false">${x.name}</button>`).join('');
+
+document.querySelectorAll('.cz-tab').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
+$('view-front-btn').addEventListener('click',()=>setPreviewMode('front'));
+$('view-inside-btn').addEventListener('click',()=>setPreviewMode('inside'));
+document.querySelectorAll('#facade-swatches .cz-swatch').forEach(b=>b.addEventListener('click',()=>{cd.facadeColor=b.dataset.c;drawC()}));
+document.querySelectorAll('#awning-swatches .cz-swatch').forEach(b=>b.addEventListener('click',()=>{cd.awningColor=b.dataset.c;drawC()}));
+document.querySelectorAll('#floor-swatches .cz-swatch').forEach(b=>b.addEventListener('click',()=>{cd.floorColor=b.dataset.c;drawC()}));
+document.querySelectorAll('#wall-swatches .cz-swatch').forEach(b=>b.addEventListener('click',()=>{cd.wallColor=b.dataset.c;drawC()}));
+document.querySelectorAll('#awning-style-grid .cz-thumb-btn').forEach(b=>b.addEventListener('click',()=>{cd.awningStyle=b.dataset.k;drawC()}));
+document.querySelectorAll('#counter-style-grid .cz-thumb-btn').forEach(b=>b.addEventListener('click',()=>{cd.counterStyle=b.dataset.k;drawC()}));
+document.querySelectorAll('#shelf-style-grid .cz-thumb-btn').forEach(b=>b.addEventListener('click',()=>{cd.shelfStyle=b.dataset.k;drawC()}));
+document.querySelectorAll('#decor-opts .cz-pill-btn').forEach(b=>b.addEventListener('click',()=>{cd.decor=b.dataset.k;drawC()}));
+document.querySelectorAll('#light-opts .cz-pill-btn').forEach(b=>b.addEventListener('click',()=>{cd.lights=b.dataset.k;drawC()}));
+document.querySelectorAll('#badge-opts .cz-pill-btn').forEach(b=>b.addEventListener('click',()=>{cd.signBadge=b.dataset.k;drawC()}));
+document.querySelectorAll('#tier-target-grid .cz-pill-btn').forEach(b=>b.addEventListener('click',()=>{tierTarget=b.dataset.tier;drawC()}));
 $('shop-name-custom').addEventListener('input',e=>{cd.shopName=e.target.value;drawC()});
-$('awning-color').addEventListener('change',e=>{cd.awningColor=e.target.value;drawC()});
 $('ch').addEventListener('input',e=>{cd.counterHeight=+e.target.value;drawC()});
 $('sh').addEventListener('input',e=>{cd.shelfPos=+e.target.value;drawC()});
-$('plant-toggle').addEventListener('click',()=>{cd.plant=!cd.plant;drawC()});
-$('clear-shelf').addEventListener('click',()=>{cd.shelfGoods=[[],[],[]];drawC()});
+$('plant-on-btn').addEventListener('click',()=>{cd.plant=true;drawC()});
+$('plant-off-btn').addEventListener('click',()=>{cd.plant=false;drawC()});
+const clearShelfFn=()=>{cd.shelfGoods=[[],[],[]];$('customizer-message').textContent='Đã dọn sạch kệ.';drawC()};
+$('clear-shelf').addEventListener('click',clearShelfFn);
+$('clear-shelf-2').addEventListener('click',clearShelfFn);
+$('auto-fill-shelf').addEventListener('click',()=>{
+ const pool=ShopArt.getItemKeys(cd.businessTypeId,cd.businessTypeName);
+ cd.shelfGoods=[pool.slice(0,3),pool.slice(3,6),pool.slice(5,8)];
+ $('customizer-message').textContent='✨ Đã xếp gợi ý hàng hóa đẹp mắt lên kệ!';
+ drawC();
+});
+$('reset-design').addEventListener('click',()=>{
+ if(!curCode)return;
+ const saved=loadDesigns()[curCode]||cd;
+ const keepName=cd.shopName;
+ cd=Object.assign({},saved,buildDefaultDesign(saved),{shopName:keepName});
+ $('ch').value=cd.counterHeight;$('sh').value=cd.shelfPos;
+ $('customizer-message').textContent='Đã đặt lại thiết kế mặc định.';
+ drawC();
+});
 $('save-design').addEventListener('click',async()=>{
  const designs=loadDesigns();if(!curCode||!designs[curCode])return;
- cd.shopName=cd.shopName.trim()||'Cửa hàng của bạn';
+ cd.shopName=(cd.shopName||'').trim()||'Cửa hàng của bạn';
  designs[curCode]=Object.assign(designs[curCode],cd,{designSaved:true});saveDesigns(designs);
  const li=lots.findIndex(x=>x.code===curCode);if(li>=0)refreshSign(li,designs);
- $('customizer-title').textContent='Tùy chỉnh '+cd.shopName+' · '+curCode;
+ $('customizer-title').textContent='Tùy chỉnh '+cd.shopName;
  $('customizer-message').textContent='Đang lưu...';
  // Đồng bộ tên cửa hàng lên DB nếu có shop_id
  const shopId=designs[curCode]?.shopId;
@@ -1169,7 +1431,7 @@ apiJson('get-shops.php').then(res=>{
   const l=lots[i];
   activeCodes.add(l.code);
   l.status='mine'; // khẳng định lại
-  const d=designs[l.code]||(designs[l.code]={lotCode:l.code,propertyPrice:l.price,facadeColor:styleOf(Number(s.business_type_id),s.business_type_name).body,awningColor:'#f4c95d',decor:'plants'});
+  const d=designs[l.code]||(designs[l.code]=Object.assign({lotCode:l.code,propertyPrice:l.price,businessTypeId:Number(s.business_type_id),businessTypeName:s.business_type_name},buildDefaultDesign({businessTypeId:Number(s.business_type_id),businessTypeName:s.business_type_name})));
   Object.assign(d,{rented:true,shopId:Number(s.shop_id),businessTypeId:Number(s.business_type_id),businessTypeName:s.business_type_name});
   if(!d.shopName)d.shopName=s.name;
   changed=true;

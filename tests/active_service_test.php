@@ -142,5 +142,162 @@ ok('expired waiting customer (>5m) rejected with 409', $tryExp['status'] === 409
 $rowAfter = $pdo->query("SELECT status FROM shop_orders WHERE id = $expiredId")->fetchColumn();
 ok('expired order transitioned to missed', $rowAfter === 'missed', 'status=' . $rowAfter);
 
+// ── Kiểm tra Quán ăn nhỏ (bt=2): món nước KHÔNG có độ cay & KHÔNG thêm topping đồ ăn ──
+$rent2 = $A->call('POST', 'rent-property.php', ['property_id' => 8]);
+ok('rent property 8 for food shop', $rent2['status'] === 200 || $rent2['status'] === 201, $rent2['raw']);
+$shop2 = $A->call('POST', 'create-shop.php', ['property_id' => 8, 'business_type_id' => 2, 'name' => 'Quán Ăn Test']);
+ok('create food shop (bt=2)', $shop2['status'] === 201, $shop2['raw']);
+$shop2Id = (int)$shop2['json']['data']['shop_id'];
+
+$prods2 = $A->call('GET', 'get-shop-products.php?shop_id=' . $shop2Id)['json']['data']['products'];
+$drinkProd = null;
+foreach ($prods2 as $p) {
+    if ($p['product_name'] === 'Nước ngọt') { $drinkProd = $p; break; }
+}
+ok('food shop has Nước ngọt product', $drinkProd !== null);
+if ($drinkProd) {
+    $dpId = (int)$drinkProd['product_id'];
+    $A->call('POST', 'restock-bulk.php', [
+        'shop_id' => $shop2Id,
+        'items'   => [['product_id' => $dpId, 'quantity' => 5, 'selling_price' => 12000]],
+    ]);
+    // Chèn đơn nước giả cũ bị lưu sai (có độ cay + topping trứng ốp la)
+    $now = time();
+    $legacySpec = json_encode(['business_type_id' => 2, 'size' => 'M', 'topping' => 'Trứng ốp la', 'level1' => 'Cay nhiều', 'level2' => 'Ăn tại quán'], JSON_UNESCAPED_UNICODE);
+    $pdo->prepare("INSERT INTO shop_orders (shop_id, product_id, product_name, quantity, unit_price, total, cost, day_number, status, customer_name, order_spec, arrived_ts, expires_ts) VALUES (?, ?, 'Nước ngọt', 1, 12000, 12000, 5000, 1, 'waiting', 'Khách Nước', ?, ?, ?)")
+        ->execute([$shop2Id, $dpId, $legacySpec, $now, $now + 300]);
+    $drinkOrdId = (int)$pdo->lastInsertId();
+
+    // Tick snapshot phải tự động làm sạch topping & độ cay
+    $tick2 = $A->call('POST', 'shop-tick.php', ['shop_id' => $shop2Id]);
+    $w2 = $tick2['json']['data']['waiting_orders'] ?? [];
+    $foundDrinkOrd = null;
+    foreach ($w2 as $wo) {
+        if ((int)$wo['id'] === $drinkOrdId) { $foundDrinkOrd = $wo; break; }
+    }
+    ok('snapshot strips legacy topping & spicy from drink order',
+        $foundDrinkOrd !== null && $foundDrinkOrd['order_spec']['topping'] === '' && $foundDrinkOrd['order_spec']['level1'] === 'Đá vừa',
+        json_encode($foundDrinkOrd, JSON_UNESCAPED_UNICODE));
+
+    // Cố gửi topping đồ ăn cho món nước -> 422
+    $badTop = $A->call('POST', 'serve-order.php', [
+        'shop_id' => $shop2Id, 'order_id' => $drinkOrdId, 'action' => 'serve',
+        'prep' => ['product_id' => $dpId, 'size' => 'M', 'topping' => 'Trứng ốp la', 'level1' => 'Đá vừa', 'level2' => 'Ăn tại quán']
+    ]);
+    ok('drink with food topping rejected with 422', $badTop['status'] === 422, 'HTTP ' . $badTop['status'] . ' ' . $badTop['raw']);
+
+    // Cố gửi độ cay cho món nước -> 422
+    $badSpicy = $A->call('POST', 'serve-order.php', [
+        'shop_id' => $shop2Id, 'order_id' => $drinkOrdId, 'action' => 'serve',
+        'prep' => ['product_id' => $dpId, 'size' => 'M', 'topping' => '', 'level1' => 'Cay vừa', 'level2' => 'Ăn tại quán']
+    ]);
+    ok('drink with spicy level rejected with 422', $badSpicy['status'] === 422, 'HTTP ' . $badSpicy['status'] . ' ' . $badSpicy['raw']);
+
+    // Phục vụ món nước chuẩn (không topping, không cay) -> 200 perfect + tip
+    $okDrink = $A->call('POST', 'serve-order.php', [
+        'shop_id' => $shop2Id, 'order_id' => $drinkOrdId, 'action' => 'serve',
+        'prep' => ['product_id' => $dpId, 'size' => 'M', 'topping' => '', 'level1' => 'Đá vừa', 'level2' => 'Ăn tại quán']
+    ]);
+    ok('clean drink order served perfectly -> HTTP 200',
+        $okDrink['status'] === 200 && ($okDrink['json']['data']['feedback']['grade'] ?? '') === 'perfect',
+        $okDrink['raw']);
+}
+
+// ── Kiểm tra Shop quần áo (bt=4): lựa đồ -> phòng thử đồ -> ưng ra quầy check giá / không ưng ra về ──
+$rent3 = $A->call('POST', 'rent-property.php', ['property_id' => 9]);
+ok('rent property 9 for fashion shop', $rent3['status'] === 200 || $rent3['status'] === 201, $rent3['raw']);
+$shop3 = $A->call('POST', 'create-shop.php', ['property_id' => 9, 'business_type_id' => 4, 'name' => 'Shop Quần Áo Test']);
+ok('create fashion shop (bt=4)', $shop3['status'] === 201, $shop3['raw']);
+$shop3Id = (int)$shop3['json']['data']['shop_id'];
+
+$prods3 = $A->call('GET', 'get-shop-products.php?shop_id=' . $shop3Id)['json']['data']['products'];
+$shirtProd = $prods3[0] ?? null;
+ok('fashion shop has clothing product', $shirtProd !== null);
+if ($shirtProd) {
+    $spId = (int)$shirtProd['product_id'];
+    $A->call('POST', 'restock-bulk.php', [
+        'shop_id' => $shop3Id,
+        'items'   => [['product_id' => $spId, 'quantity' => 5, 'selling_price' => 150000]],
+    ]);
+
+    // Mở cửa -> khách đầu tiên bắt đầu ở giai đoạn browsing (đang lựa đồ)
+    $open3 = $A->call('POST', 'shop-open.php', ['shop_id' => $shop3Id, 'open' => true]);
+    $w3 = $open3['json']['data']['waiting_orders'] ?? [];
+    $fOrd = $w3[0] ?? null;
+    ok('fashion shop spawns browsing customer on open',
+        $fOrd !== null && ($fOrd['stage'] ?? '') === 'browsing' && is_array($fOrd['price_info'] ?? null),
+        json_encode($fOrd, JSON_UNESCAPED_UNICODE));
+
+    if ($fOrd) {
+        $fId = (int)$fOrd['id'];
+        // Đang lựa đồ mà tính tiền -> 409
+        $tryBrowse = $A->call('POST', 'serve-order.php', [
+            'shop_id' => $shop3Id, 'order_id' => $fId, 'action' => 'serve',
+            'prep' => ['product_id' => $spId, 'size' => $fOrd['order_spec']['size'], 'checked_price' => true]
+        ]);
+        ok('cannot checkout while customer is browsing (409)', $tryBrowse['status'] === 409, 'HTTP ' . $tryBrowse['status']);
+
+        // Chuyển khách sang phòng thử đồ -> chưa tính tiền được (409)
+        $now = time();
+        $fitSpec = $fOrd['order_spec'];
+        $fitSpec['browse_end_ts'] = $now - 2;
+        $fitSpec['fit_end_ts'] = $now + 10;
+        $fitSpec['likes_item'] = true;
+        $pdo->prepare("UPDATE shop_orders SET order_spec = ? WHERE id = ?")
+            ->execute([json_encode($fitSpec, JSON_UNESCAPED_UNICODE), $fId]);
+        $tryFit = $A->call('POST', 'serve-order.php', [
+            'shop_id' => $shop3Id, 'order_id' => $fId, 'action' => 'serve',
+            'prep' => ['product_id' => $spId, 'size' => $fitSpec['size'], 'checked_price' => true]
+        ]);
+        ok('cannot checkout while customer is fitting (409)', $tryFit['status'] === 409, 'HTTP ' . $tryFit['status']);
+
+        // Khách ưng & mang ra quầy (checkout), thử thanh toán khi CHƯA check giá -> 422
+        $fitSpec['fit_end_ts'] = $now - 1;
+        $pdo->prepare("UPDATE shop_orders SET order_spec = ?, expires_ts = ? WHERE id = ?")
+            ->execute([json_encode($fitSpec, JSON_UNESCAPED_UNICODE), $now + 300, $fId]);
+        $noCheck = $A->call('POST', 'serve-order.php', [
+            'shop_id' => $shop3Id, 'order_id' => $fId, 'action' => 'serve',
+            'prep' => ['product_id' => $spId, 'size' => $fitSpec['size'], 'checked_price' => false]
+        ]);
+        ok('fashion checkout without price check rejected (422)', $noCheck['status'] === 422, 'HTTP ' . $noCheck['status']);
+
+        // Đã check giá & tính tiền -> 200 thành công + trừ kho
+        $okBuy = $A->call('POST', 'serve-order.php', [
+            'shop_id' => $shop3Id, 'order_id' => $fId, 'action' => 'serve',
+            'prep' => [
+                'product_id'    => $spId,
+                'size'          => $fitSpec['size'],
+                'topping'       => $fitSpec['topping'],
+                'level1'        => $fitSpec['level1'],
+                'level2'        => $fitSpec['level2'],
+                'checked_price' => true,
+            ]
+        ]);
+        ok('fashion checkout with price check succeeds (200)', $okBuy['status'] === 200, $okBuy['raw']);
+        ok('fashion stock deducted by 1', (int)($okBuy['json']['data']['state']['stock'][$spId] ?? -1) === 4);
+    }
+
+    // Khách không ưng sau khi thử đồ -> tự ra về, KHÔNG tăng missed, KHÔNG trừ uy tín
+    $now = time();
+    $repBefore = (float)$pdo->query("SELECT reputation FROM shop_runtime WHERE shop_id = $shop3Id")->fetchColumn();
+    $disSpec = json_encode([
+        'business_type_id' => 4, 'mode' => 'fashion', 'size' => 'M',
+        'topping' => 'Túi thường', 'level1' => 'Gấp gọn', 'level2' => 'Mặc ngay',
+        'browse_end_ts' => $now - 20, 'fit_end_ts' => $now - 10,
+        'likes_item' => false, 'dislike_reason' => 'Hơi rộng một chút, cảm ơn shop nha!',
+        'tag_code' => 'AO-1234', 'avatar_seed' => 54321
+    ], JSON_UNESCAPED_UNICODE);
+    $pdo->prepare("INSERT INTO shop_orders (shop_id, product_id, product_name, quantity, unit_price, total, cost, day_number, status, customer_name, order_spec, arrived_ts, expires_ts) VALUES (?, ?, ?, 1, 150000, 150000, 60000, 1, 'waiting', 'Khách Không Ưng', ?, ?, ?)")
+        ->execute([$shop3Id, $spId, $shirtProd['product_name'], $disSpec, $now - 25, $now + 50]);
+    $disId = (int)$pdo->lastInsertId();
+
+    $tickDis = $A->call('POST', 'shop-tick.php', ['shop_id' => $shop3Id]);
+    $stillThere = (int)$pdo->query("SELECT COUNT(*) FROM shop_orders WHERE id = $disId")->fetchColumn();
+    $repAfter = (float)$pdo->query("SELECT reputation FROM shop_runtime WHERE shop_id = $shop3Id")->fetchColumn();
+    ok('disliked fashion customer leaves cleanly without penalty',
+        $stillThere === 0 && abs($repAfter - $repBefore) < 0.01 && (int)$tickDis['json']['data']['today']['missed'] === 0,
+        "stillThere=$stillThere repBefore=$repBefore repAfter=$repAfter missed=" . $tickDis['json']['data']['today']['missed']);
+}
+
 echo "\nSummary: $pass passed, $fail failed\n";
 exit($fail > 0 ? 1 : 0);

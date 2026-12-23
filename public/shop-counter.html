@@ -56,15 +56,23 @@ button{font-family:inherit;cursor:pointer}
 .q-time{font-size:10px;font-weight:800;background:#fff8ead9;border:1.5px solid var(--wood);border-radius:999px;padding:0 5px;line-height:1.3}
 
 /* Thẻ yêu cầu đơn + thanh KIÊN NHẪN (phải giữa của sân khấu) */
-.order-card{position:absolute;left:40%;top:34px;z-index:12;width:min(380px,54vw);
+.order-card{position:absolute;left:40%;top:64px;z-index:12;width:min(380px,54vw);
   background:#fffdf6f2;border:3.5px solid var(--wood-d);border-radius:18px;padding:10px 14px;
-  box-shadow:0 5px 0 #4a2a1633,0 10px 24px #0002;backdrop-filter:blur(3px)}
+  box-shadow:0 5px 0 #4a2a1633,0 10px 24px #0002;backdrop-filter:blur(3px);transition:opacity .2s,transform .2s}
+.queue-strip{transition:opacity .2s,transform .2s}
+.stage-wrap[data-floor="2"] .order-card,.stage-wrap[data-floor="3"] .order-card,
+.stage-wrap[data-floor="2"] .queue-strip,.stage-wrap[data-floor="3"] .queue-strip{
+  opacity:0;pointer-events:none;transform:translateY(-6px)
+}
 .order-card::before{content:'';position:absolute;left:-14px;top:46px;border:9px solid transparent;border-right-color:var(--wood-d)}
 .order-card::after{content:'';position:absolute;left:-9px;top:48px;border:7px solid transparent;border-right-color:#fffdf6}
 .ord-head{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:800;color:#7a4518;margin-bottom:3px}
 .ord-main{font-size:16px;line-height:1.25;margin-bottom:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ord-em{font-size:22px}
 .out-tag{background:var(--no);color:#fff;font-size:11px;padding:1px 7px;border-radius:999px;font-weight:800}
+.drink-tag{background:#d7f1ff;color:#145b80;border:1.5px solid #59a8d0;font-size:11px;padding:1px 7px;border-radius:999px;font-weight:800}
+.topping-bins.is-locked{display:flex;align-items:center;justify-content:center}
+.no-topping-note{width:100%;text-align:center;padding:16px 10px;border:2.5px dashed #7aaec9;border-radius:12px;background:#eef8ff;color:#21546e;font-size:12.5px;line-height:1.4;font-weight:700}
 .ord-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
 .ord-chip{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:#f3e5c8;border:2px solid #c9a776;color:var(--ink)}
 .ord-chip.match{background:#daf3c8;border-color:#5b9c32;color:#2e6610}
@@ -137,6 +145,61 @@ button{font-family:inherit;cursor:pointer}
 .top-bin.sel{border-color:#4c8a26;background:#e4f6d6;box-shadow:0 0 0 2px #6fb23f66}
 .top-bin .t-em{font-size:20px;line-height:1}
 
+/* ── Giao diện riêng cho Shop quần áo: cầm món hàng check giá tự động ── */
+.q-time.stage-browsing{background:#e7f2ff;border-color:#4c6fa8;color:#27477a}
+.q-time.stage-fitting{background:#fff0cc;border-color:#c98a1c;color:#7a4f0a}
+.q-time.stage-leaving{background:#f8e2e0;border-color:#a64b44;color:#7d2e28}
+.q-time.stage-checkout{background:#e2f5d6;border-color:#4c8a26;color:#2c5e12}
+.ord-stage-note{font-size:13px;font-weight:700;padding:7px 10px;border-radius:10px;margin-bottom:6px;
+  border:2px solid #c9a776;background:#f8efd8;color:var(--ink)}
+.ord-stage-note.browse{background:#eef5ff;border-color:#6990cc;color:#21406e}
+.ord-stage-note.fit{background:#fff3d1;border-color:#d4982a;color:#784d09}
+.ord-stage-note.leave{background:#fbe6e4;border-color:#c46a63;color:#7b2b25}
+.ord-stage-note.check{background:#e9f8df;border-color:#62a638;color:#285c0f}
+
+.fashion-workstation{display:grid;grid-template-columns:1.05fr 1.35fr 1fr;gap:10px;align-items:stretch}
+.fw-item-stage{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;flex:1;
+  background:var(--cream);border:2.5px dashed #b89462;border-radius:12px;padding:10px;text-align:center;min-height:142px}
+.fw-item-stage.ready{border-style:solid;border-color:#c48a28;background:#fff8e3}
+.fw-item-stage.held{border-style:solid;border-color:#4c8a26;background:#e9f7df;box-shadow:0 0 0 3px #6fb23f33}
+.fw-hang-btn{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;max-width:260px;
+  border:3px solid var(--wood-d);border-radius:14px;padding:10px 12px;background:#fffdf6;color:var(--ink);
+  box-shadow:0 4px 0 #4a2a1633;transition:transform .12s,box-shadow .12s}
+.fw-hang-btn:hover{transform:translateY(-2px);box-shadow:0 6px 0 #4a2a1633}
+.fw-hang-btn:active{transform:translateY(2px);box-shadow:0 2px 0 #4a2a1633}
+.fw-hang-btn.held{background:#dcf4cb;border-color:#4c8a26}
+.fw-hang-em{font-size:40px;line-height:1.05}
+.fw-hang-name{font-size:15px;font-weight:800}
+.fw-hang-sub{font-size:12px;font-weight:700;color:#6e4b28}
+.fw-pickup-cta{display:inline-flex;align-items:center;gap:5px;margin-top:2px;padding:4px 12px;border-radius:999px;
+  background:#f2b441;border:2px solid var(--wood-d);font-size:12.5px;font-weight:800;color:var(--wood-d)}
+.fw-hang-btn.held .fw-pickup-cta{background:#6fb23f;color:#fff;border-color:#4c8a26}
+.fw-idle-icon{font-size:34px;line-height:1}
+.fw-idle-txt{font-size:13px;font-weight:700;color:#6e4b28;line-height:1.35}
+
+/* Màn hình máy quét / check giá tự động */
+.fw-pos{position:relative;flex:1;background:#1e3026;color:#d6ffe0;border:3px solid #3c2616;border-radius:12px;
+  padding:10px 12px;display:flex;flex-direction:column;justify-content:center;gap:5px;overflow:hidden;
+  box-shadow:inset 0 2px 10px #0007;min-height:126px}
+.fw-pos.scanning::after{content:'';position:absolute;left:0;right:0;height:4px;background:#ff5a5f;
+  box-shadow:0 0 14px #ff5a5f,0 0 24px #ff8a8e;animation:fw-scan .55s ease-out forwards}
+@keyframes fw-scan{0%{top:6%}100%{top:92%;opacity:0}}
+.fw-pos-idle{text-align:center;color:#9cc7a9;font-size:13px;font-weight:700;line-height:1.45}
+.fw-pos-head{display:flex;justify-content:space-between;align-items:center;gap:6px;border-bottom:1.5px dashed #4a785c;padding-bottom:4px}
+.fw-pos-title{font-size:15px;font-weight:800;color:#fff9dc}
+.fw-pos-tag{font-size:11px;font-weight:800;background:#31533f;border:1.5px solid #6ec287;border-radius:6px;padding:1px 7px;color:#b8ffcb}
+.fw-pos-grid{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:12.5px;font-weight:700}
+.fw-pos-grid span{color:#a8d5b6}
+.fw-pos-grid b{text-align:right;color:#f3fff5}
+.fw-pos-grid b.low{color:#ff9b93}
+.fw-pos-total{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding-top:5px;
+  border-top:2px solid #5aa372;font-size:14.5px;font-weight:800;color:#ffe680}
+.fw-pos-total strong{font-size:19px;color:#8dff9e}
+.fw-pack-pills{display:flex;flex-direction:column;gap:5px}
+.fw-pack-row{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;font-weight:800}
+.fw-pack-row > div{display:flex;gap:4px}
+.fw-hint{font-size:11.5px;font-weight:700;color:#6e4b28;opacity:.9}
+
 #toast{position:fixed;left:50%;top:62px;transform:translateX(-50%);background:var(--wood-d);color:var(--cream);
   padding:8px 18px;border-radius:14px;border:3px solid var(--wood-l);font-weight:800;display:none;z-index:60;max-width:92vw;box-shadow:0 6px 18px #0004}
 #toast.show{display:block}
@@ -144,14 +207,14 @@ button{font-family:inherit;cursor:pointer}
 #toast.err{background:#9b2c25;border-color:#f28f85}
 
 @media(max-width:960px){
-  .workstation{grid-template-columns:1fr 1fr}
-  .workstation .ws-box:last-child{grid-column:1/-1}
+  .workstation,.fashion-workstation{grid-template-columns:1fr 1fr}
+  .workstation .ws-box:last-child,.fashion-workstation .ws-box:last-child{grid-column:1/-1}
   .topping-bins{grid-template-columns:repeat(3,1fr)}
 }
 @media(max-width:680px){
   body{overflow-y:auto;height:auto;min-height:100dvh}
   .stage-wrap{min-height:250px;flex:none;height:280px}
-  .workstation{grid-template-columns:1fr}
+  .workstation,.fashion-workstation{grid-template-columns:1fr}
   .order-card{left:auto;right:8px;top:92px;width:calc(100% - 16px)}
   .order-card::before,.order-card::after{display:none}
   .queue-strip{max-width:calc(100% - 20px)}
@@ -206,10 +269,10 @@ button{font-family:inherit;cursor:pointer}
 <section class="counter" aria-label="Quầy chế biến và phục vụ">
   <div class="counter-status">
     <span id="status-line">Đang tải trạng thái quán…</span>
-    <span>💡 Chọn đúng món, size, topping &amp; yêu cầu rồi bấm <b>Giao món</b> để nhận tiền tip!</span>
+    <span id="counter-tip">💡 Chọn đúng món, size, topping &amp; yêu cầu rồi bấm <b>Giao món</b> để nhận tiền tip!</span>
   </div>
 
-  <div class="workstation">
+  <div class="workstation" id="std-workstation">
     <!-- Zone A: Size + Nguyên liệu chính -->
     <div class="ws-box">
       <span class="ws-label" id="station-title">QUẦY NGUYÊN LIỆU</span>
@@ -244,6 +307,31 @@ button{font-family:inherit;cursor:pointer}
     <div class="ws-box">
       <span class="ws-label" id="topping-title">KHAY TOPPING</span>
       <div class="topping-bins" id="topping-bins"></div>
+    </div>
+  </div>
+
+  <!-- Quầy riêng cho Shop quần áo: khách lựa đồ -> thử đồ -> ưng ra quầy -> cầm hàng check giá tự động -->
+  <div class="fashion-workstation" id="fashion-workstation" hidden>
+    <div class="ws-box">
+      <span class="ws-label">MÓN HÀNG TRÊN QUẦY</span>
+      <div class="fw-item-stage" id="fw-item-stage"></div>
+    </div>
+
+    <div class="ws-box">
+      <span class="ws-label">MÁY CHECK GIÁ TỰ ĐỘNG</span>
+      <div class="fw-pos" id="fw-pos"></div>
+      <div class="prep-actions">
+        <button class="btn-trash" id="fw-btn-rescan" type="button" disabled>🔄 Check lại</button>
+        <button class="btn-dismiss" id="fw-btn-dismiss" type="button" disabled>😔 Hết hàng</button>
+        <button class="btn-serve" id="fw-btn-pay" type="button" disabled>💳 Thu tiền &amp; Giao đồ</button>
+      </div>
+    </div>
+
+    <div class="ws-box">
+      <span class="ws-label">GÓI ĐỒ &amp; PHỤ KIỆN (NHẬN TIP)</span>
+      <div class="fw-pack-pills" id="fw-pack-pills"></div>
+      <div class="topping-bins" id="fw-topping-bins"></div>
+      <div class="fw-hint">✨ Chọn đúng cách xếp &amp; túi gói theo ý khách để được tip thêm!</div>
     </div>
   </div>
 </section>

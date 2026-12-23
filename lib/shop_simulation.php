@@ -28,6 +28,14 @@ const SIM_FEED_DEFAULT_LIMIT    = 20;
 const SIM_FEED_MAX_LIMIT        = 50;
 const SIM_LARGE_SIZE_MULTIPLIER = 1.25;  // Hệ số giá cho size L / phần đặc biệt / hộp lớn
 
+// ── Hằng số riêng cho Shop quần áo (khách lựa đồ -> thử đồ -> ưng mới ra quầy tính tiền) ──
+const SIM_FASHION_BROWSE_MIN  = 4;     // Giây lựa đồ tối thiểu trên kệ
+const SIM_FASHION_BROWSE_MAX  = 7;     // Giây lựa đồ tối đa
+const SIM_FASHION_FIT_MIN     = 5;     // Giây thử đồ tối thiểu trong phòng thử
+const SIM_FASHION_FIT_MAX     = 8;     // Giây thử đồ tối đa
+const SIM_FASHION_LEAVE_GRACE = 5;     // Giây hiển thị khách không ưng bước ra cửa trước khi dọn
+const SIM_FASHION_LIKE_RATE   = 0.72;  // Tỷ lệ khách ưng đồ sau khi thử (28% không ưng sẽ ra về)
+
 function simRandFloat(): float
 {
     return mt_rand() / mt_getrandmax();
@@ -88,9 +96,59 @@ function simCustomerName(): string
     return 'Khách ' . $names[mt_rand(0, count($names) - 1)];
 }
 
-/** Cấu hình tùy chọn món theo từng loại hình kinh doanh (khớp frontend shop-counter). */
-function simBusinessSpecOptions(int $businessTypeId): array
+/** Chuẩn hóa chuỗi tiếng Việt không dấu, chữ thường để nhận diện món ăn/thức uống. */
+function simNormText(string $s): string
 {
+    static $map = [
+        'à'=>'a','á'=>'a','ạ'=>'a','ả'=>'a','ã'=>'a','â'=>'a','ầ'=>'a','ấ'=>'a','ậ'=>'a','ẩ'=>'a','ẫ'=>'a','ă'=>'a','ằ'=>'a','ắ'=>'a','ặ'=>'a','ẳ'=>'a','ẵ'=>'a',
+        'è'=>'e','é'=>'e','ẹ'=>'e','ẻ'=>'e','ẽ'=>'e','ê'=>'e','ề'=>'e','ế'=>'e','ệ'=>'e','ể'=>'e','ễ'=>'e',
+        'ì'=>'i','í'=>'i','ị'=>'i','ỉ'=>'i','ĩ'=>'i',
+        'ò'=>'o','ó'=>'o','ọ'=>'o','ỏ'=>'o','õ'=>'o','ô'=>'o','ồ'=>'o','ố'=>'o','ộ'=>'o','ổ'=>'o','ỗ'=>'o','ơ'=>'o','ờ'=>'o','ớ'=>'o','ợ'=>'o','ở'=>'o','ỡ'=>'o',
+        'ù'=>'u','ú'=>'u','ụ'=>'u','ủ'=>'u','ũ'=>'u','ư'=>'u','ừ'=>'u','ứ'=>'u','ự'=>'u','ử'=>'u','ữ'=>'u',
+        'ỳ'=>'y','ý'=>'y','ỵ'=>'y','ỷ'=>'y','ỹ'=>'y','đ'=>'d',
+        'À'=>'a','Á'=>'a','Ạ'=>'a','Ả'=>'a','Ã'=>'a','Â'=>'a','Ầ'=>'a','Ấ'=>'a','Ậ'=>'a','Ẩ'=>'a','Ẫ'=>'a','Ă'=>'a','Ằ'=>'a','Ắ'=>'a','Ặ'=>'a','Ẳ'=>'a','Ẵ'=>'a',
+        'È'=>'e','É'=>'e','Ẹ'=>'e','Ẻ'=>'e','Ẽ'=>'e','Ê'=>'e','Ề'=>'e','Ế'=>'e','Ệ'=>'e','Ể'=>'e','Ễ'=>'e',
+        'Ì'=>'i','Í'=>'i','Ị'=>'i','Ỉ'=>'i','Ĩ'=>'i',
+        'Ò'=>'o','Ó'=>'o','Ọ'=>'o','Ỏ'=>'o','Õ'=>'o','Ô'=>'o','Ồ'=>'o','Ố'=>'o','Ộ'=>'o','Ổ'=>'o','Ỗ'=>'o','Ơ'=>'o','Ờ'=>'o','Ớ'=>'o','Ợ'=>'o','Ở'=>'o','Ỡ'=>'o',
+        'Ù'=>'u','Ú'=>'u','Ụ'=>'u','Ủ'=>'u','Ũ'=>'u','Ư'=>'u','Ừ'=>'u','Ứ'=>'u','Ự'=>'u','Ử'=>'u','Ữ'=>'u',
+        'Ỳ'=>'y','Ý'=>'y','Ỵ'=>'y','Ỷ'=>'y','Ỹ'=>'y','Đ'=>'d',
+    ];
+    return strtolower(trim(strtr($s, $map)));
+}
+
+/** Nhận diện món nước bên trong Quán ăn nhỏ (business_type_id = 2). */
+function simIsDrinkProductName(string $productName, int $businessTypeId): bool
+{
+    if ($businessTypeId !== 2) {
+        return false;
+    }
+    $n = simNormText($productName);
+    if ($n === '') {
+        return false;
+    }
+    // Loại trừ nước chấm / nước dùng trong món ăn
+    if (preg_match('/\bnuoc\s+(mam|tuong|dung|leo|sot|cham|cot)\b/', $n)) {
+        return false;
+    }
+    return (bool)preg_match(
+        '/\b(nuoc\s+(ngot|suoi|cam|ep|chanh|mia|dua|khoang|tang\s*luc|yen|sam|giai\s*khat|dau|tao|oi|nho|soda|chanh\s*day)|coca|pepsi|sprite|fanta|sting|7up|redbull|monster|revive|aquafina|lavie|dasani|dr\s*thanh|c2|soda|yakult|milo|cacao|bia|beer|heineken|tiger|ca\s*phe|coffee|latte|americano|cappuccino|espresso|matcha|smoothie|sinh\s*to|juice|drink|milk\s*tea|chanh\s*(day|muoi|leo)|xi\s*muoi|rau\s*ma|sam\s*bo\s*luong|nha\s*dam|tra|sua)\b/',
+        $n
+    );
+}
+
+/** Cấu hình tùy chọn món theo từng loại hình kinh doanh (khớp frontend shop-counter). */
+function simBusinessSpecOptions(int $businessTypeId, string $productName = ''): array
+{
+    if ($businessTypeId === 2 && simIsDrinkProductName($productName, $businessTypeId)) {
+        // Món nước trong quán ăn: không có độ cay, không có topping đồ ăn
+        return [
+            'is_drink' => true,
+            'sizes'    => ['M', 'L'],
+            'toppings' => [],
+            'level1'   => ['Đá vừa', 'Ít đá', 'Không đá'],
+            'level2'   => ['Ăn tại quán', 'Mang về'],
+        ];
+    }
     switch ($businessTypeId) {
         case 1: // Trà sữa & đồ uống
             return [
@@ -137,17 +195,118 @@ function simBusinessSpecOptions(int $businessTypeId): array
     }
 }
 
-function simGenerateOrderSpec(int $businessTypeId): array
+/** Sinh mã tag / mã vạch quần áo ngắn gọn cho máy check giá. */
+function simFashionTagCode(string $productName, int $seed): string
 {
-    $opts = simBusinessSpecOptions($businessTypeId);
-    return [
+    $n = simNormText($productName);
+    $prefix = 'SP';
+    if (strpos($n, 'ao') !== false) $prefix = 'AO';
+    elseif (strpos($n, 'quan') !== false) $prefix = 'QJ';
+    elseif (strpos($n, 'vay') !== false || strpos($n, 'dam') !== false) $prefix = 'VY';
+    elseif (strpos($n, 'non') !== false || strpos($n, 'mu') !== false) $prefix = 'NN';
+    elseif (strpos($n, 'giay') !== false || strpos($n, 'dep') !== false) $prefix = 'GD';
+    elseif (strpos($n, 'tui') !== false) $prefix = 'TT';
+    $num = 1000 + (abs($seed) % 9000);
+    return $prefix . '-' . $num;
+}
+
+/** Lý do lịch sự khi khách thử đồ không ưng và ra về. */
+function simFashionDislikeReason(): string
+{
+    static $reasons = [
+        'Hơi rộng một chút, cảm ơn shop nha!',
+        'Hơi chật rồi, để hôm khác mình ghé lại!',
+        'Màu này chưa hợp với mình lắm.',
+        'Form hơi dài một chút, cảm ơn shop!',
+        'Mình cân nhắc thêm rồi quay lại nhé!',
+    ];
+    return $reasons[mt_rand(0, count($reasons) - 1)];
+}
+
+/** Tính giai đoạn hiện tại của khách trong Shop quần áo từ mốc thời gian server. */
+function simFashionStage(array $spec, int $arrivedTs, int $now): string
+{
+    $browseEnd = (int)($spec['browse_end_ts'] ?? $arrivedTs);
+    $fitEnd    = (int)($spec['fit_end_ts'] ?? $browseEnd);
+    $likes     = !array_key_exists('likes_item', $spec) || !empty($spec['likes_item']);
+    if ($now < $browseEnd) {
+        return 'browsing';
+    }
+    if ($now < $fitEnd) {
+        return 'fitting';
+    }
+    return $likes ? 'checkout' : 'leaving';
+}
+
+/** Chuẩn hóa order_spec để các đơn nước cũ trong quán ăn không còn topping đồ ăn hay độ cay. */
+function simNormalizeOrderSpec(int $businessTypeId, string $productName, $rawSpec, int $arrivedTs = 0): array
+{
+    $spec = is_array($rawSpec) ? $rawSpec : json_decode((string)($rawSpec ?? ''), true);
+    if (!is_array($spec)) {
+        $spec = ['size' => 'M', 'topping' => '', 'level1' => '', 'level2' => ''];
+    }
+    $spec['business_type_id'] = $businessTypeId;
+    $spec['size'] = (($spec['size'] ?? 'M') === 'L') ? 'L' : 'M';
+    if ($businessTypeId === 2 && simIsDrinkProductName($productName, $businessTypeId)) {
+        $opts = simBusinessSpecOptions($businessTypeId, $productName);
+        $spec['is_drink'] = true;
+        $spec['topping']  = '';
+        if (!in_array((string)($spec['level1'] ?? ''), $opts['level1'], true)) {
+            $spec['level1'] = $opts['level1'][0];
+        }
+        if (!in_array((string)($spec['level2'] ?? ''), $opts['level2'], true)) {
+            $spec['level2'] = $opts['level2'][0];
+        }
+    } elseif ($businessTypeId === 4) {
+        $spec['mode'] = 'fashion';
+        $seed = (int)($spec['avatar_seed'] ?? crc32($productName . ':' . $arrivedTs));
+        if (empty($spec['tag_code'])) {
+            $spec['tag_code'] = simFashionTagCode($productName, $seed);
+        }
+        if (!isset($spec['browse_end_ts'])) {
+            $spec['browse_end_ts'] = $arrivedTs > 0 ? $arrivedTs : 0;
+        }
+        if (!isset($spec['fit_end_ts'])) {
+            $spec['fit_end_ts'] = (int)$spec['browse_end_ts'];
+        }
+        if (!array_key_exists('likes_item', $spec)) {
+            $spec['likes_item'] = true;
+        }
+        if (!isset($spec['dislike_reason'])) {
+            $spec['dislike_reason'] = '';
+        }
+    }
+    return $spec;
+}
+
+function simGenerateOrderSpec(int $businessTypeId, string $productName = '', int $arrivedTs = 0, ?bool $forceLike = null): array
+{
+    $opts = simBusinessSpecOptions($businessTypeId, $productName);
+    $seed = mt_rand(1000, 99999999);
+    $spec = [
         'business_type_id' => $businessTypeId,
         'size'             => $opts['sizes'][mt_rand(0, count($opts['sizes']) - 1)],
-        'topping'          => $opts['toppings'][mt_rand(0, count($opts['toppings']) - 1)],
+        'topping'          => !empty($opts['toppings']) ? $opts['toppings'][mt_rand(0, count($opts['toppings']) - 1)] : '',
         'level1'           => $opts['level1'][mt_rand(0, count($opts['level1']) - 1)],
         'level2'           => $opts['level2'][mt_rand(0, count($opts['level2']) - 1)],
-        'avatar_seed'      => mt_rand(1000, 99999999),
+        'avatar_seed'      => $seed,
     ];
+    if (!empty($opts['is_drink'])) {
+        $spec['is_drink'] = true;
+    }
+    if ($businessTypeId === 4) {
+        $ts        = $arrivedTs > 0 ? $arrivedTs : time();
+        $browseSec = mt_rand(SIM_FASHION_BROWSE_MIN, SIM_FASHION_BROWSE_MAX);
+        $fitSec    = mt_rand(SIM_FASHION_FIT_MIN, SIM_FASHION_FIT_MAX);
+        $likes     = $forceLike !== null ? $forceLike : (simRandFloat() < SIM_FASHION_LIKE_RATE);
+        $spec['mode']           = 'fashion';
+        $spec['browse_end_ts']  = $ts + $browseSec;
+        $spec['fit_end_ts']     = $ts + $browseSec + $fitSec;
+        $spec['likes_item']     = $likes;
+        $spec['dislike_reason'] = $likes ? '' : simFashionDislikeReason();
+        $spec['tag_code']       = simFashionTagCode($productName, $seed);
+    }
+    return $spec;
 }
 
 function simPropertyTraffic(PDO $pdo, int $propertyId): int
@@ -189,6 +348,30 @@ function simulateCustomers(PDO $pdo, array $shop, int $ownerId, array $rt, int $
     $windowStart = $now - $elapsed;
     $delta = ['customers' => 0, 'served' => 0, 'missed' => 0, 'walkby' => 0, 'revenue' => 0.0];
 
+    $btId = (int)$shop['business_type_id'];
+
+    // 0) Shop quần áo: khách thử đồ xong mà KHÔNG ưng -> tự ra về nhẹ nhàng (không trừ uy tín, không tính missed)
+    if ($btId === 4) {
+        $stmt = $pdo->prepare("SELECT id, arrived_ts, order_spec FROM shop_orders WHERE shop_id = ? AND status = 'waiting' FOR UPDATE");
+        $stmt->execute([$shopId]);
+        $dislikedDoneIds = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $rowSpec = json_decode((string)($row['order_spec'] ?? ''), true);
+            if (!is_array($rowSpec)) continue;
+            if (array_key_exists('likes_item', $rowSpec) && empty($rowSpec['likes_item'])) {
+                $fitEnd = (int)($rowSpec['fit_end_ts'] ?? $row['arrived_ts']);
+                if ($now >= $fitEnd + SIM_FASHION_LEAVE_GRACE) {
+                    $dislikedDoneIds[] = (int)$row['id'];
+                }
+            }
+        }
+        if ($dislikedDoneIds) {
+            $ph = implode(',', array_fill(0, count($dislikedDoneIds), '?'));
+            $pdo->prepare("DELETE FROM shop_orders WHERE id IN ($ph)")->execute($dislikedDoneIds);
+            $delta['walkby'] += count($dislikedDoneIds);
+        }
+    }
+
     // 1) Khách đã đợi quá 5 phút (expires_ts <= $now) -> chuyển sang 'missed', mất uy tín
     $stmt = $pdo->prepare("SELECT id FROM shop_orders WHERE shop_id = ? AND status = 'waiting' AND expires_ts <= ? FOR UPDATE");
     $stmt->execute([$shopId, $now]);
@@ -229,7 +412,6 @@ function simulateCustomers(PDO $pdo, array $shop, int $ownerId, array $rt, int $
         return ['balance' => $balance, 'reputation' => $reputation, 'capped' => $capped, 'delta' => $delta];
     }
 
-    $btId = (int)$shop['business_type_id'];
     $stmt = $pdo->prepare('SELECT id, name, base_cost FROM products WHERE business_type_id = ? AND (shop_id IS NULL OR shop_id = ?)');
     $stmt->execute([$btId, $shopId]);
     $valid = [];
@@ -303,7 +485,14 @@ function simulateCustomers(PDO $pdo, array $shop, int $ownerId, array $rt, int $
             continue;
         }
 
-        $spec      = simGenerateOrderSpec($btId);
+        $forceLike = ($btId === 4 && $justOpened && $spawned === 0) ? true : null;
+        $spec      = simGenerateOrderSpec($btId, (string)$item['name'], $ts, $forceLike);
+        if ($btId === 4) {
+            $fitEndTs  = (int)$spec['fit_end_ts'];
+            $expiresTs = !empty($spec['likes_item'])
+                ? ($fitEndTs + SIM_CUSTOMER_WAIT_SECONDS)
+                : ($fitEndTs + 60);
+        }
         $qty       = 1;
         $unitPrice = round($item['price'] * ($spec['size'] === 'L' ? SIM_LARGE_SIZE_MULTIPLIER : 1.0), 2);
         $total     = round($qty * $unitPrice, 2);
@@ -498,9 +687,33 @@ function shopServeOrder(PDO $pdo, int $shopId, int $ownerId, int $orderId, strin
             ]);
         }
 
-        $spec = json_decode((string)($order['order_spec'] ?? ''), true);
-        if (!is_array($spec)) {
-            $spec = ['size' => 'M', 'topping' => '', 'level1' => '', 'level2' => ''];
+        $shopBtId = (int)$shop['business_type_id'];
+        $isDrinkInFoodShop = ($shopBtId === 2 && simIsDrinkProductName((string)$order['product_name'], $shopBtId));
+        if ($isDrinkInFoodShop) {
+            if (trim((string)($prep['topping'] ?? '')) !== '') {
+                throw new ApiException("Món nước không thể thêm topping đồ ăn!", 422);
+            }
+            if (isset($prep['level1']) && strpos(simNormText((string)$prep['level1']), 'cay') !== false) {
+                throw new ApiException("Món nước không có tùy chọn độ cay!", 422);
+            }
+        }
+
+        $spec = simNormalizeOrderSpec($shopBtId, (string)$order['product_name'], $order['order_spec'] ?? '', (int)$order['arrived_ts']);
+
+        if ($shopBtId === 4) {
+            $stage = simFashionStage($spec, (int)$order['arrived_ts'], $now);
+            if ($stage === 'browsing') {
+                throw new ApiException("Khách đang lựa đồ trên kệ, chưa mang ra quầy tính tiền!", 409, ['stage' => $stage]);
+            }
+            if ($stage === 'fitting') {
+                throw new ApiException("Khách đang ở trong phòng thử đồ, vui lòng đợi khách bước ra!", 409, ['stage' => $stage]);
+            }
+            if ($stage === 'leaving') {
+                throw new ApiException("Khách không ưng món này và đang ra về!", 409, ['stage' => $stage]);
+            }
+            if (array_key_exists('checked_price', $prep) && empty($prep['checked_price'])) {
+                throw new ApiException("Hãy cầm món hàng để check giá trước khi tính tiền!", 422);
+            }
         }
 
         // Chấm độ chính xác của phần chuẩn bị
@@ -743,6 +956,21 @@ function shopRuntimeSnapshot(PDO $pdo, int $shopId, int $now, int $sinceOrderId,
     $stmt->execute([$shopId]);
     $rt = $stmt->fetch();
 
+    $stmt = $pdo->prepare('SELECT business_type_id FROM shops WHERE id = ?');
+    $stmt->execute([$shopId]);
+    $shopBtId = (int)($stmt->fetchColumn() ?: 1);
+
+    // Lấy tồn kho + giá hiện tại để cung cấp thông tin check giá tự động cho Shop quần áo
+    $stmt = $pdo->prepare('SELECT product_id, quantity, selling_price FROM inventory WHERE shop_id = ?');
+    $stmt->execute([$shopId]);
+    $stock = [];
+    $invPrices = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $pid = (int)$row['product_id'];
+        $stock[$pid] = (int)$row['quantity'];
+        $invPrices[$pid] = (float)$row['selling_price'];
+    }
+
     // 1) Hàng đợi khách đang chờ phục vụ (tối đa 5 phút)
     $stmt = $pdo->prepare(
         "SELECT id, product_id, product_name, quantity, unit_price, total, status, customer_name, order_spec, arrived_ts, expires_ts, day_number
@@ -751,27 +979,68 @@ function shopRuntimeSnapshot(PDO $pdo, int $shopId, int $now, int $sinceOrderId,
          ORDER BY id ASC"
     );
     $stmt->execute([$shopId, $now]);
-    $waitingOrders = array_map(function ($o) use ($now) {
-        $spec = json_decode((string)($o['order_spec'] ?? ''), true);
-        if (!is_array($spec)) {
-            $spec = ['size' => 'M', 'topping' => '', 'level1' => '', 'level2' => ''];
-        }
+    $waitingOrders = array_map(function ($o) use ($now, $shopBtId, $stock, $invPrices) {
+        $arrivedTs = (int)$o['arrived_ts'];
         $expiresTs = (int)$o['expires_ts'];
+        $spec      = simNormalizeOrderSpec($shopBtId, (string)$o['product_name'], $o['order_spec'] ?? '', $arrivedTs);
+        $pid       = $o['product_id'] === null ? null : (int)$o['product_id'];
+
+        $stage = null;
+        $stageRemainingSec = 0;
+        $remainingSec = max(0, $expiresTs - $now);
+        $priceInfo = null;
+
+        if ($shopBtId === 4) {
+            $stage = simFashionStage($spec, $arrivedTs, $now);
+            $spec['stage'] = $stage;
+            $browseEnd = (int)($spec['browse_end_ts'] ?? $arrivedTs);
+            $fitEnd    = (int)($spec['fit_end_ts'] ?? $browseEnd);
+            if ($stage === 'browsing') {
+                $stageRemainingSec = max(0, $browseEnd - $now);
+                $remainingSec = SIM_CUSTOMER_WAIT_SECONDS;
+            } elseif ($stage === 'fitting') {
+                $stageRemainingSec = max(0, $fitEnd - $now);
+                $remainingSec = SIM_CUSTOMER_WAIT_SECONDS;
+            } elseif ($stage === 'leaving') {
+                $stageRemainingSec = max(0, ($fitEnd + SIM_FASHION_LEAVE_GRACE) - $now);
+                $remainingSec = 0;
+            } else {
+                $remainingSec = max(0, $expiresTs - $now);
+            }
+            $size = ($spec['size'] ?? 'M') === 'L' ? 'L' : 'M';
+            $basePrice = ($pid !== null && isset($invPrices[$pid]) && $invPrices[$pid] > 0)
+                ? $invPrices[$pid]
+                : ($size === 'L' ? round((float)$o['unit_price'] / SIM_LARGE_SIZE_MULTIPLIER, 2) : (float)$o['unit_price']);
+            $finalUnit = round($basePrice * ($size === 'L' ? SIM_LARGE_SIZE_MULTIPLIER : 1.0), 2);
+            $priceInfo = [
+                'tag_code'       => (string)($spec['tag_code'] ?? simFashionTagCode((string)$o['product_name'], (int)$o['id'])),
+                'product_name'   => $o['product_name'],
+                'size'           => $size,
+                'base_price'     => $basePrice,
+                'size_surcharge' => round($finalUnit - $basePrice, 2),
+                'unit_price'     => $finalUnit,
+                'stock'          => $pid !== null ? ($stock[$pid] ?? 0) : 0,
+            ];
+        }
+
         return [
-            'id'            => (int)$o['id'],
-            'product_id'    => $o['product_id'] === null ? null : (int)$o['product_id'],
-            'product_name'  => $o['product_name'],
-            'quantity'      => (int)$o['quantity'],
-            'unit_price'    => (float)$o['unit_price'],
-            'total'         => (float)$o['total'],
-            'status'        => 'waiting',
-            'customer'      => $o['customer_name'],
-            'order_spec'    => $spec,
-            'arrived_ts'    => (int)$o['arrived_ts'],
-            'expires_ts'    => $expiresTs,
-            'remaining_sec' => max(0, $expiresTs - $now),
-            'max_wait_sec'  => SIM_CUSTOMER_WAIT_SECONDS,
-            'day_number'    => (int)$o['day_number'],
+            'id'                  => (int)$o['id'],
+            'product_id'          => $pid,
+            'product_name'        => $o['product_name'],
+            'quantity'            => (int)$o['quantity'],
+            'unit_price'          => (float)$o['unit_price'],
+            'total'               => (float)$o['total'],
+            'status'              => 'waiting',
+            'stage'               => $stage,
+            'stage_remaining_sec' => $stageRemainingSec,
+            'price_info'          => $priceInfo,
+            'customer'            => $o['customer_name'],
+            'order_spec'          => $spec,
+            'arrived_ts'          => $arrivedTs,
+            'expires_ts'          => $expiresTs,
+            'remaining_sec'       => $remainingSec,
+            'max_wait_sec'        => SIM_CUSTOMER_WAIT_SECONDS,
+            'day_number'          => (int)$o['day_number'],
         ];
     }, $stmt->fetchAll());
 
@@ -784,8 +1053,8 @@ function shopRuntimeSnapshot(PDO $pdo, int $shopId, int $now, int $sinceOrderId,
         $stmt = $pdo->prepare("SELECT * FROM (SELECT $cols FROM shop_orders WHERE shop_id = ? AND status IN ('served', 'missed') ORDER BY id DESC LIMIT " . SIM_FEED_DEFAULT_LIMIT . ") t ORDER BY id ASC");
         $stmt->execute([$shopId]);
     }
-    $orders = array_map(function ($o) {
-        $spec = json_decode((string)($o['order_spec'] ?? ''), true);
+    $orders = array_map(function ($o) use ($shopBtId) {
+        $spec = simNormalizeOrderSpec($shopBtId, (string)$o['product_name'], $o['order_spec'] ?? '', (int)$o['arrived_ts']);
         return [
             'id'           => (int)$o['id'],
             'product_id'   => $o['product_id'] === null ? null : (int)$o['product_id'],
@@ -796,19 +1065,12 @@ function shopRuntimeSnapshot(PDO $pdo, int $shopId, int $now, int $sinceOrderId,
             'tip_amount'   => (float)($o['tip_amount'] ?? 0),
             'status'       => $o['status'],
             'customer'     => $o['customer_name'],
-            'order_spec'   => is_array($spec) ? $spec : null,
+            'order_spec'   => $spec,
             'arrived_ts'   => (int)$o['arrived_ts'],
             'served_ts'    => $o['served_ts'] !== null ? (int)$o['served_ts'] : null,
             'day_number'   => (int)$o['day_number'],
         ];
     }, $stmt->fetchAll());
-
-    $stmt = $pdo->prepare('SELECT product_id, quantity FROM inventory WHERE shop_id = ?');
-    $stmt->execute([$shopId]);
-    $stock = [];
-    foreach ($stmt->fetchAll() as $row) {
-        $stock[(int)$row['product_id']] = (int)$row['quantity'];
-    }
 
     $day   = (int)$rt['day_number'];
     $t     = shopDayOrderTotals($pdo, $shopId, $day);
