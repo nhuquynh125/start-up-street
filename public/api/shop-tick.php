@@ -16,9 +16,10 @@ try {
     if (!$shopId) {
         throw new ApiException("Thiếu hoặc sai shop_id", 400);
     }
-    $sinceId = toPositiveInt($input['since_id'] ?? null) ?? 0;
+    $sinceId  = toPositiveInt($input['since_id'] ?? null) ?? 0;
+    $watchIds = simCleanWatchIds($input['watch_ids'] ?? []);
 
-    $state = shopRuntimeTick($pdo, $shopId, $ownerId, null, $sinceId);
+    $state = shopRuntimeTick($pdo, $shopId, $ownerId, null, $sinceId, $watchIds);
     apiRespond(true, "OK", $state);
 } catch (ApiException $e) {
     apiRespond(false, $e->getMessage(), $e->data, $e->getCode());

@@ -378,7 +378,7 @@ function simulateCustomers(PDO $pdo, array $shop, int $ownerId, array $rt, int $
     $expiredIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
     if ($expiredIds) {
         $placeholders = implode(',', array_fill(0, count($expiredIds), '?'));
-        $pdo->prepare("UPDATE shop_orders SET status = 'missed' WHERE id IN ($placeholders)")->execute($expiredIds);
+        $pdo->prepare("UPDATE shop_orders SET status = 'missed', served_ts = ? WHERE id IN ($placeholders)")->execute(array_merge([$now], $expiredIds));
         $expiredCount = count($expiredIds);
         $delta['missed'] += $expiredCount;
         $reputation = max(0.0, $reputation - 1.0 * $expiredCount);
@@ -514,10 +514,29 @@ function simulateCustomers(PDO $pdo, array $shop, int $ownerId, array $rt, int $
     ];
 }
 
+/** Làm sạch danh sách order ID đang chờ để đảm bảo không bỏ sót đơn khi phục vụ không theo thứ tự. */
+function simCleanWatchIds($raw): array
+{
+    if (!is_array($raw)) {
+        return [];
+    }
+    $clean = [];
+    foreach ($raw as $v) {
+        $id = toPositiveInt($v);
+        if ($id !== null) {
+            $clean[$id] = $id;
+        }
+        if (count($clean) >= SIM_FEED_MAX_LIMIT) {
+            break;
+        }
+    }
+    return array_values($clean);
+}
+
 /**
  * Cập nhật quán đến thời điểm hiện tại (và tùy chọn mở/đóng cửa) rồi trả trạng thái để client vẽ.
  */
-function shopRuntimeTick(PDO $pdo, int $shopId, int $ownerId, ?bool $setOpen = null, int $sinceOrderId = 0): array
+function shopRuntimeTick(PDO $pdo, int $shopId, int $ownerId, ?bool $setOpen = null, int $sinceOrderId = 0, array $watchIds = []): array
 {
     $shop   = requireOwnedShop($pdo, $shopId, $ownerId);
     $now    = time();
@@ -537,11 +556,12 @@ function shopRuntimeTick(PDO $pdo, int $shopId, int $ownerId, ?bool $setOpen = n
         $stmt->execute([$shopId]);
         $rt = $stmt->fetch();
 
-        $isOpen     = (int)$rt['is_open'] === 1;
-        $openedTs   = (int)$rt['opened_ts'];
-        $lastTick   = (int)$rt['last_tick_ts'];
-        $reputation = (float)$rt['reputation'];
-        $justOpened = false;
+        $isOpen         = (int)$rt['is_open'] === 1;
+        $openedTs       = (int)$rt['opened_ts'];
+        $lastTick       = (int)$rt['last_tick_ts'];
+        $reputation     = (float)$rt['reputation'];
+        $justOpened     = false;
+        $expiredChecked = false;
 
         // Mở / đóng cửa trước khi tick
         if ($setOpen === true && !$isOpen) {
@@ -557,10 +577,11 @@ function shopRuntimeTick(PDO $pdo, int $shopId, int $ownerId, ?bool $setOpen = n
         } elseif ($setOpen === false && $isOpen) {
             // Đóng cửa: vẫn xử lý khách quá hạn, không nhận khách mới nữa
             $r = simulateCustomers($pdo, $shop, $ownerId, $rt, $now, $balance, false, false);
-            $reputation = $r['reputation'];
-            $delta      = $r['delta'];
-            $isOpen     = false;
-            $lastTick   = $now;
+            $reputation     = $r['reputation'];
+            $delta          = $r['delta'];
+            $isOpen         = false;
+            $lastTick       = $now;
+            $expiredChecked = true;
         }
 
         if ($isOpen && ($justOpened || $now - $lastTick >= SIM_MIN_TICK_SECONDS)) {
@@ -570,11 +591,12 @@ function shopRuntimeTick(PDO $pdo, int $shopId, int $ownerId, ?bool $setOpen = n
             $delta      = $r['delta'];
             $capped     = $r['capped'];
             $lastTick   = $now;
-        } else {
+        } elseif (!$expiredChecked) {
             // Dù đóng cửa vẫn kiểm tra xem khách đang đứng đợi (nếu có) có hết hạn 5 phút chưa
             $r = simulateCustomers($pdo, $shop, $ownerId, $rt, $now, $balance, false, false);
-            $reputation = $r['reputation'];
+            $reputation       = $r['reputation'];
             $delta['missed'] += $r['delta']['missed'];
+            $delta['walkby'] += $r['delta']['walkby'];
         }
 
         $pdo->prepare('UPDATE shop_runtime SET is_open = ?, opened_ts = ?, last_tick_ts = ?, reputation = ?,
@@ -597,7 +619,7 @@ function shopRuntimeTick(PDO $pdo, int $shopId, int $ownerId, ?bool $setOpen = n
         throw $e;
     }
 
-    return shopRuntimeSnapshot($pdo, $shopId, $now, $sinceOrderId, $balance, $delta['customers'], $delta['walkby'], $capped);
+    return shopRuntimeSnapshot($pdo, $shopId, $now, $sinceOrderId, $balance, $delta['customers'], $delta['walkby'], $capped, $watchIds);
 }
 
 /**
@@ -606,7 +628,7 @@ function shopRuntimeTick(PDO $pdo, int $shopId, int $ownerId, ?bool $setOpen = n
  * @param string $action 'serve' | 'dismiss'
  * @param array  $prep   ['product_id', 'size', 'topping', 'level1', 'level2']
  */
-function shopServeOrder(PDO $pdo, int $shopId, int $ownerId, int $orderId, string $action = 'serve', array $prep = [], int $sinceOrderId = 0): array
+function shopServeOrder(PDO $pdo, int $shopId, int $ownerId, int $orderId, string $action = 'serve', array $prep = [], int $sinceOrderId = 0, array $watchIds = []): array
 {
     $shop = requireOwnedShop($pdo, $shopId, $ownerId);
     $now  = time();
@@ -644,7 +666,7 @@ function shopServeOrder(PDO $pdo, int $shopId, int $ownerId, int $orderId, strin
 
         $expiresTs = (int)$order['expires_ts'];
         if ($expiresTs > 0 && $expiresTs <= $now) {
-            $pdo->prepare("UPDATE shop_orders SET status = 'missed' WHERE id = ?")->execute([$orderId]);
+            $pdo->prepare("UPDATE shop_orders SET status = 'missed', served_ts = ? WHERE id = ?")->execute([$now, $orderId]);
             $reputation = max(0.0, $reputation - 1.0);
             $pdo->prepare('UPDATE shop_runtime SET missed_total = missed_total + 1, reputation = ? WHERE shop_id = ?')
                 ->execute([$reputation, $shopId]);
@@ -659,7 +681,7 @@ function shopServeOrder(PDO $pdo, int $shopId, int $ownerId, int $orderId, strin
                 ->execute([$reputation, $shopId]);
             $pdo->commit();
 
-            $state = shopRuntimeSnapshot($pdo, $shopId, $now, $sinceOrderId, $balance, 0, 0, false);
+            $state = shopRuntimeSnapshot($pdo, $shopId, $now, $sinceOrderId, $balance, 0, 0, false, $watchIds);
             return [
                 'action'   => 'dismiss',
                 'order_id' => $orderId,
@@ -818,7 +840,7 @@ function shopServeOrder(PDO $pdo, int $shopId, int $ownerId, int $orderId, strin
         throw $e;
     }
 
-    $state = shopRuntimeSnapshot($pdo, $shopId, $now, $sinceOrderId, $newBalance, 0, 0, false);
+    $state = shopRuntimeSnapshot($pdo, $shopId, $now, $sinceOrderId, $newBalance, 0, 0, false, $watchIds);
     return [
         'action'   => 'serve',
         'order_id' => $orderId,
@@ -830,7 +852,7 @@ function shopServeOrder(PDO $pdo, int $shopId, int $ownerId, int $orderId, strin
 /**
  * CHỐT CA: kết thúc ngày chơi hiện tại và sang ngày mới.
  */
-function shopEndDay(PDO $pdo, int $shopId, int $ownerId, int $sinceOrderId = 0): array
+function shopEndDay(PDO $pdo, int $shopId, int $ownerId, int $sinceOrderId = 0, array $watchIds = []): array
 {
     requireOwnedShop($pdo, $shopId, $ownerId);
     $now    = time();
@@ -863,7 +885,7 @@ function shopEndDay(PDO $pdo, int $shopId, int $ownerId, int $sinceOrderId = 0):
         $leftIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
         if ($leftIds) {
             $ph = implode(',', array_fill(0, count($leftIds), '?'));
-            $pdo->prepare("UPDATE shop_orders SET status = 'missed' WHERE id IN ($ph)")->execute($leftIds);
+            $pdo->prepare("UPDATE shop_orders SET status = 'missed', served_ts = ? WHERE id IN ($ph)")->execute(array_merge([$now], $leftIds));
             $delta['missed'] += count($leftIds);
             $reputation = max(0.0, $reputation - 0.5 * count($leftIds));
         }
@@ -945,12 +967,12 @@ function shopEndDay(PDO $pdo, int $shopId, int $ownerId, int $sinceOrderId = 0):
         'new_day'       => $newDay,
         'rent_charged'  => $rentCharged,
         'purged_orders' => $purged,
-        'state'         => shopRuntimeSnapshot($pdo, $shopId, $now, $sinceOrderId, $balance, $delta['customers'], $delta['walkby'], $capped),
+        'state'         => shopRuntimeSnapshot($pdo, $shopId, $now, $sinceOrderId, $balance, $delta['customers'], $delta['walkby'], $capped, $watchIds),
     ];
 }
 
 /** Đọc trạng thái quán (bao gồm hàng đợi khách đang chờ + lịch sử đơn vừa hoàn tất). */
-function shopRuntimeSnapshot(PDO $pdo, int $shopId, int $now, int $sinceOrderId, float $balance, int $newCustomers, int $walkedBy, bool $capped): array
+function shopRuntimeSnapshot(PDO $pdo, int $shopId, int $now, int $sinceOrderId, float $balance, int $newCustomers, int $walkedBy, bool $capped, array $watchIds = []): array
 {
     $stmt = $pdo->prepare('SELECT * FROM shop_runtime WHERE shop_id = ?');
     $stmt->execute([$shopId]);
@@ -1045,13 +1067,27 @@ function shopRuntimeSnapshot(PDO $pdo, int $shopId, int $now, int $sinceOrderId,
     }, $stmt->fetchAll());
 
     // 2) Đơn đã phục vụ / đã bỏ về (cho nhật ký & hiệu ứng)
+    //    Khi client truyền watch_ids (các đơn đang chờ đã biết), trả thêm các đơn watch_ids đã hoàn tất
+    //    dù id <= since_id để không bỏ sót khi người chơi phục vụ khách không theo thứ tự.
     $cols = 'id, product_id, product_name, quantity, unit_price, total, tip_amount, status, customer_name, order_spec, arrived_ts, served_ts, day_number';
     if ($sinceOrderId > 0) {
         $stmt = $pdo->prepare("SELECT $cols FROM shop_orders WHERE shop_id = ? AND status IN ('served', 'missed') AND id > ? ORDER BY id ASC LIMIT " . SIM_FEED_MAX_LIMIT);
         $stmt->execute([$shopId, $sinceOrderId]);
+        $orderRows = $stmt->fetchAll();
+
+        $watchIds = simCleanWatchIds($watchIds);
+        $olderWatch = array_values(array_filter($watchIds, fn($id) => $id <= $sinceOrderId));
+        if ($olderWatch) {
+            $ph = implode(',', array_fill(0, count($olderWatch), '?'));
+            $wStmt = $pdo->prepare("SELECT $cols FROM shop_orders WHERE shop_id = ? AND status IN ('served', 'missed') AND id IN ($ph) ORDER BY id ASC");
+            $wStmt->execute(array_merge([$shopId], $olderWatch));
+            $orderRows = array_merge($wStmt->fetchAll(), $orderRows);
+            usort($orderRows, fn($a, $b) => (int)$a['id'] <=> (int)$b['id']);
+        }
     } else {
         $stmt = $pdo->prepare("SELECT * FROM (SELECT $cols FROM shop_orders WHERE shop_id = ? AND status IN ('served', 'missed') ORDER BY id DESC LIMIT " . SIM_FEED_DEFAULT_LIMIT . ") t ORDER BY id ASC");
         $stmt->execute([$shopId]);
+        $orderRows = $stmt->fetchAll();
     }
     $orders = array_map(function ($o) use ($shopBtId) {
         $spec = simNormalizeOrderSpec($shopBtId, (string)$o['product_name'], $o['order_spec'] ?? '', (int)$o['arrived_ts']);
@@ -1070,7 +1106,7 @@ function shopRuntimeSnapshot(PDO $pdo, int $shopId, int $now, int $sinceOrderId,
             'served_ts'    => $o['served_ts'] !== null ? (int)$o['served_ts'] : null,
             'day_number'   => (int)$o['day_number'],
         ];
-    }, $stmt->fetchAll());
+    }, $orderRows);
 
     $day   = (int)$rt['day_number'];
     $t     = shopDayOrderTotals($pdo, $shopId, $day);

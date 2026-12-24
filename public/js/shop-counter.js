@@ -244,6 +244,8 @@
   let selectedOrderId = null;
   let serverOffsetMs = 0; // server_ts*1000 - Date.now()
   let lastId = 0;
+  const seenOrderIds = new Set();
+  const pendingOrderIds = new Set();
   let busy = false;
   let serving = false;
   let pollTimer = null;
@@ -925,13 +927,24 @@
   }
 
   // ── Áp state từ server ──
-  function handleState(s) {
+  function handleState(s, sentWatchIds) {
     isOpen = !!s.is_open;
     if (s.server_ts) {
       serverOffsetMs = Number(s.server_ts) * 1000 - Date.now();
     }
-    const fresh = (s.orders || []).filter(o => o.id > lastId);
+    const fresh = (s.orders || []).filter(o => !seenOrderIds.has(o.id));
+    fresh.forEach(o => {
+      seenOrderIds.add(o.id);
+      pendingOrderIds.delete(o.id);
+    });
     if (fresh.length) lastId = Math.max(lastId, ...fresh.map(o => o.id));
+
+    if (Array.isArray(sentWatchIds)) {
+      sentWatchIds.forEach(id => pendingOrderIds.delete(id));
+    }
+    (s.waiting_orders || []).forEach(w => {
+      if (w.id && !seenOrderIds.has(w.id)) pendingOrderIds.add(w.id);
+    });
 
     waitingOrders = Array.isArray(s.waiting_orders) ? s.waiting_orders : [];
     if (waitingOrders.length && !waitingOrders.some(o => o.id === selectedOrderId)) {
@@ -986,8 +999,9 @@
     if (busy) return;
     busy = true;
     try {
-      const s = await api('shop-tick.php', { shop_id: SHOP_ID, since_id: lastId });
-      handleState(s);
+      const sentWatch = [...pendingOrderIds];
+      const s = await api('shop-tick.php', { shop_id: SHOP_ID, since_id: lastId, watch_ids: sentWatch });
+      handleState(s, sentWatch);
     } catch (e) {
       toast('❌ ' + e.message, 'err');
     } finally {
@@ -1059,12 +1073,14 @@
       const prepPayload = action === 'serve'
         ? (fashionMode ? { ...prep, product_id: Number(ord.product_id), size: (ord.order_spec && ord.order_spec.size) || 'M', checked_price: true } : prep)
         : undefined;
+      const sentWatch = [...pendingOrderIds];
       const res = await api('serve-order.php', {
         shop_id: SHOP_ID,
         order_id: ord.id,
         action,
         prep: prepPayload,
-        since_id: lastId
+        since_id: lastId,
+        watch_ids: sentWatch
       });
       if (action === 'serve') {
         playTone('cash');
@@ -1086,7 +1102,7 @@
         playTone('tap');
         toast(`😔 ${res.feedback.message}`);
       }
-      handleState(res.state);
+      handleState(res.state, sentWatch);
     } catch (e) {
       playTone('err');
       toast('❌ ' + e.message, 'err');
@@ -1143,8 +1159,9 @@
       const b = $('toggle');
       b.disabled = true;
       try {
-        const s = await api('shop-open.php', { shop_id: SHOP_ID, open: !isOpen });
-        handleState(s);
+        const sentWatch = [...pendingOrderIds];
+        const s = await api('shop-open.php', { shop_id: SHOP_ID, open: !isOpen, since_id: lastId, watch_ids: sentWatch });
+        handleState(s, sentWatch);
         playTone(s.is_open ? 'cash' : 'tap');
         toast(s.is_open ? '🔓 Quán đã mở cửa! Khách đang bước vào quầy.' : '🔒 Quán đã đóng cửa.');
       } catch (e) {

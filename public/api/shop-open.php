@@ -18,7 +18,10 @@ try {
         throw new ApiException("Thiếu hoặc sai thông tin (shop_id, open = true/false)", 400);
     }
 
-    $state = shopRuntimeTick($pdo, $shopId, $ownerId, $open, 0);
+    $sinceId  = toPositiveInt($input['since_id'] ?? null) ?? 0;
+    $watchIds = simCleanWatchIds($input['watch_ids'] ?? []);
+
+    $state = shopRuntimeTick($pdo, $shopId, $ownerId, $open, $sinceId, $watchIds);
     apiRespond(true, $open ? "Quán đã mở cửa" : "Quán đã đóng cửa", $state);
 } catch (ApiException $e) {
     apiRespond(false, $e->getMessage(), $e->data, $e->getCode());

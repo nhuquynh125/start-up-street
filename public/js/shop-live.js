@@ -22,6 +22,8 @@
 
   let isOpen = false;
   let lastOrderId = 0;
+  const seenOrderIds = new Set();     // các đơn served/missed đã hiển thị (tránh lặp)
+  const pendingOrderIds = new Set();  // các đơn đang chờ cần theo dõi đến khi hoàn tất (tránh bỏ sót khi phục vụ không theo thứ tự)
   let pollTimer = null;
   let busy = false;
   let firstState = true;
@@ -142,8 +144,12 @@
   async function loadSavedLog() {
     try {
       const d = await call('get-activity-log.php?shop_id=' + SHOP_ID);
-      d.orders.forEach(renderOrder); // server trả cũ -> mới nên đơn mới nhất nằm trên cùng
+      d.orders.forEach(o => { seenOrderIds.add(o.id); renderOrder(o); }); // server trả cũ -> mới nên đơn mới nhất nằm trên cùng
       if (d.orders.length) lastOrderId = Math.max(lastOrderId, ...d.orders.map(o => o.id));
+      (d.waiting_ids || []).forEach(id => {
+        const nid = Number(id);
+        if (nid > 0 && !seenOrderIds.has(nid)) pendingOrderIds.add(nid);
+      });
       currentDay = d.current_day;
     } catch (e) {
       if (!gone) showToast('❌', 'Không tải được nhật ký đã lưu: ' + e.message);
@@ -202,9 +208,20 @@
     }
   }
 
-  function handle(s) {
-    const fresh = s.orders.filter(o => o.id > lastOrderId);
+  function handle(s, sentWatchIds) {
+    const fresh = (s.orders || []).filter(o => !seenOrderIds.has(o.id));
+    fresh.forEach(o => {
+      seenOrderIds.add(o.id);
+      pendingOrderIds.delete(o.id);
+    });
     if (fresh.length) lastOrderId = Math.max(lastOrderId, ...fresh.map(o => o.id));
+
+    if (Array.isArray(sentWatchIds)) {
+      sentWatchIds.forEach(id => pendingOrderIds.delete(id));
+    }
+    (s.waiting_orders || []).forEach(w => {
+      if (w.id && !seenOrderIds.has(w.id)) pendingOrderIds.add(w.id);
+    });
 
     if (scene) {
       scene.setOpen(s.is_open);
@@ -234,7 +251,8 @@
     if (busy || gone) return;
     busy = true;
     try {
-      handle(await post('shop-tick.php', { shop_id: SHOP_ID, since_id: lastOrderId }));
+      const sentWatch = [...pendingOrderIds];
+      handle(await post('shop-tick.php', { shop_id: SHOP_ID, since_id: lastOrderId, watch_ids: sentWatch }), sentWatch);
       lastError = '';
     } catch (e) {
       if (e.message !== lastError) { lastError = e.message; showToast('❌', e.message); }
@@ -266,8 +284,9 @@
     const btn = document.getElementById('btn-toggle-open');
     btn.disabled = true;
     try {
-      const s = await post('shop-open.php', { shop_id: SHOP_ID, open: !isOpen });
-      handle(s);
+      const sentWatch = [...pendingOrderIds];
+      const s = await post('shop-open.php', { shop_id: SHOP_ID, open: !isOpen, since_id: lastOrderId, watch_ids: sentWatch });
+      handle(s, sentWatch);
       showToast(s.is_open ? '🔓' : '🔒', s.is_open ? 'Quán đã mở cửa! Khách sẽ bắt đầu ghé.' : 'Quán đã đóng cửa.');
     } catch (e) {
       showToast('❌', e.message);
@@ -401,8 +420,9 @@
       let r = null;
       busy = true;
       try {
-        r = await call('end-day.php', { shop_id: SHOP_ID, since_id: lastOrderId });
-        handle(r.state);
+        const sentWatch = [...pendingOrderIds];
+        r = await call('end-day.php', { shop_id: SHOP_ID, since_id: lastOrderId, watch_ids: sentWatch });
+        handle(r.state, sentWatch);
         const c = r.closed;
         logRow(`🌙 Chốt ca Ngày ${c.day}: ${c.served} đơn, doanh thu ${formatMoney(c.revenue)}, vốn mặt hàng ${formatMoney(c.cost)}, lợi nhuận ${formatMoney(c.profit)}`, '', '', c.day);
         if (r.rent_charged > 0) {

@@ -3,7 +3,6 @@
 // Trả về báo cáo tài chính tổng hợp của TOÀN BỘ các cửa hàng thuộc người chơi đang đăng nhập.
 require_once dirname(__DIR__, 2) . '/lib/shop_helpers.php';
 require_once dirname(__DIR__, 2) . '/lib/shop_reports.php';
-require_once dirname(__DIR__, 2) . '/lib/shop_simulation.php';
 
 requireMethod('GET');
 
@@ -24,17 +23,7 @@ try {
     $stmt->execute([$ownerId]);
     $shops = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    // 2. Tự động mô phỏng / cập nhật khách cho tất cả cửa hàng đang mở của người chơi
-    // Giúp phát sinh đơn bán và cập nhật lịch sử giao dịch liên tục mà người chơi không cần phải vào từng cửa hàng.
-    foreach ($shops as $s) {
-        try {
-            shopRuntimeTick($pdo, (int)$s['shop_id'], $ownerId, null, 0);
-        } catch (Throwable $e) {
-            error_log('get-all-shops-finance: tick shop #' . $s['shop_id'] . ' thất bại: ' . $e->getMessage());
-        }
-    }
-
-    // 3. Lấy số dư ví người chơi sau khi các cửa hàng đã bán hàng và cộng tiền
+    // 2. Chỉ đọc báo cáo tài chính (không gọi shopRuntimeTick để tránh tự sinh khách đang đợi làm lỡ đơn / tụt uy tín)
     $balance = getWalletBalance($pdo, $ownerId);
 
     // 4. Với mỗi cửa hàng, tính tổng doanh thu, vốn hàng, tiền thuê, lợi nhuận, đơn bán
@@ -131,7 +120,7 @@ try {
             'revenue' => 0.0, 'cost' => 0.0, 'rent' => 0.0
         ];
         $inv = $invMap[$sid] ?? ['qty' => 0, 'cost_val' => 0.0, 'sell_val' => 0.0];
-        $rt  = $rtMap[$sid]  ?? ['day_number' => 1, 'is_open' => true, 'reputation' => 100];
+        $rt  = $rtMap[$sid]  ?? ['day_number' => 1, 'is_open' => false, 'reputation' => 100];
 
         $profit = round($rep['revenue'] - $rep['cost'], 2);
 

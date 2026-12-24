@@ -400,6 +400,7 @@ const lots=[];
 rows.forEach((r,ri)=>xs.forEach((x,c)=>{
  const traffic=20+Math.floor(rnd()*76),area=30+Math.floor(rnd()*41);
  const price=Math.round((traffic*220000+area*180000)/100000)*100000;
+ rnd(); // giữ đúng chuỗi Mulberry32 khớp với 48 lô trong 03_properties_rentals.sql (trước đây gọi rnd() cho status)
  const status='available'; // trạng thái ban đầu: tất cả available, API sẽ override sau
  const roadIdx=(ri<2)?1:2;
  const doorX=x+85,doorY=r.face==='down'?r.y+r.h-6:r.y+6;

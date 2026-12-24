@@ -18,9 +18,10 @@ try {
 
     $action  = isset($input['action']) && is_string($input['action']) ? $input['action'] : 'serve';
     $prep    = isset($input['prep']) && is_array($input['prep']) ? $input['prep'] : [];
-    $sinceId = toPositiveInt($input['since_id'] ?? null) ?? 0;
+    $sinceId  = toPositiveInt($input['since_id'] ?? null) ?? 0;
+    $watchIds = simCleanWatchIds($input['watch_ids'] ?? []);
 
-    $result = shopServeOrder($pdo, $shopId, $ownerId, $orderId, $action, $prep, $sinceId);
+    $result = shopServeOrder($pdo, $shopId, $ownerId, $orderId, $action, $prep, $sinceId, $watchIds);
     $msg    = $result['feedback']['message'] ?? 'Đã xử lý đơn hàng';
     apiRespond(true, $msg, $result);
 } catch (ApiException $e) {

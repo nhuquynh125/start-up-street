@@ -17,9 +17,10 @@ try {
     if (!$shopId) {
         throw new ApiException("Thiếu hoặc sai shop_id", 400);
     }
-    $sinceId = toPositiveInt($input['since_id'] ?? null) ?? 0;
+    $sinceId  = toPositiveInt($input['since_id'] ?? null) ?? 0;
+    $watchIds = simCleanWatchIds($input['watch_ids'] ?? []);
 
-    $result = shopEndDay($pdo, $shopId, $ownerId, $sinceId);
+    $result = shopEndDay($pdo, $shopId, $ownerId, $sinceId, $watchIds);
     apiRespond(true, "Đã chốt ca Ngày " . $result['closed']['day'], $result);
 } catch (ApiException $e) {
     apiRespond(false, $e->getMessage(), $e->data, $e->getCode());

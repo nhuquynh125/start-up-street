@@ -28,6 +28,11 @@ try {
         $day = $stmt->fetchColumn();
         $currentDay = $day === false ? 1 : (int)$day;
 
+        // Đọc danh sách đơn đang đợi TRƯỚC để tránh hở thời điểm nếu một đơn vừa hoàn tất giữa 2 câu truy vấn
+        $wStmt = $pdo->prepare("SELECT id FROM shop_orders WHERE shop_id = ? AND status = 'waiting' ORDER BY id ASC");
+        $wStmt->execute([$shopId]);
+        $waitingIds = array_map('intval', $wStmt->fetchAll(PDO::FETCH_COLUMN));
+
         // LIMIT phải là số nguyên viết thẳng (PDO không bind LIMIT khi tắt emulate prepares); $limit đã ép int ở trên
         $stmt = $pdo->prepare('SELECT * FROM (
                                    SELECT id, product_id, product_name, quantity, total, status, customer_name, arrived_ts, day_number
@@ -60,6 +65,7 @@ try {
         "current_day"    => $currentDay,
         "retention_days" => ORDER_RETENTION_DAYS,
         "oldest_day"     => max(1, $currentDay - ORDER_RETENTION_DAYS + 1),
+        "waiting_ids"    => $waitingIds,
         "orders"         => $orders,
     ]);
 } catch (ApiException $e) {
